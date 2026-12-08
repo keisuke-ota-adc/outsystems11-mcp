@@ -759,6 +759,12 @@ stderr) does **not** position hand-wired nodes. Full mechanics: [`reference/mode
 § "Manipulating Nodes in Logic Flows"; a ready typed layout lambda:
 [`examples/LayoutActionFlow.cs`](examples/LayoutActionFlow.cs).
 
+**When the user asks to tidy an existing action's flow** (prototype), preview it with
+[`examples/TidyActionFlow.cs`](examples/TidyActionFlow.cs) (`apply = false`), show the user the
+before/after, and apply only after they agree. Never tidy a flow unasked: it replaces the
+developer's layout. Steps and rules: [`reference/model-api-tips.md`](reference/model-api-tips.md)
+§ "Tidying an existing flow on request".
+
 **Skip the auto-merge only when:**
 
 - The task was read-only — no `applyModelApiCode` fired, so there is no

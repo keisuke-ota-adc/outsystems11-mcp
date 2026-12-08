@@ -165,6 +165,40 @@ Full lambda: [`../examples/LayoutActionFlow.cs`](../examples/LayoutActionFlow.cs
 - **Final check before you merge, over every node of the action:** no two nodes closer than half a grid cell (914 × 685), and no forward edge points upward. The example throws `LAYOUT-CHECK failed` otherwise. An equal-coordinate check is not enough: once the pass moves Start to (3200, 800), a node left at (3196, 800) is 4 units away and passes it (verified 2026-12-08).
 - The positions are a node layout only. Connectors have no waypoint or bend API, so in a very dense flow a crossing can still remain.
 
+##### Tidying an existing flow on request (prototype)
+
+When the user asks to tidy a named action ("tidy Home/OnReady", "clean up this flow"), use
+[`../examples/TidyActionFlow.cs`](../examples/TidyActionFlow.cs). Don't run it unasked: it replaces
+the developer's layout, unlike the local insert above. The Model API has no arrange call for action
+flows (`ArrangeAllNodes()` belongs to `IUIFlow`, the screen flow), and connectors expose only
+`Source` and `Target`, so the tidy moves nodes and can't route lines.
+
+1. **Preview.** Set `actionPath` and run it with `apply = false`. It saves nothing and throws
+   `PROBE:` with each node's position before and after, plus four counts per layout: overlapping
+   nodes, upward forward edges, line crossings and lines running through a node.
+2. **Show the user.** Save the text after `PROBE:` to a file and draw it with
+   `python scripts/render-tidy-preview.py out.html probe.txt` (in the fork's repository).
+3. **Apply** only after the user agrees: same lambda with `apply = true`, then `omlMerge`. It refuses
+   and moves nothing if the result has an overlap or an upward edge, or more crossings or lines
+   through nodes than before.
+
+Rules on top of the layout pass: Start keeps its position; an If's side branch stays on the If's row,
+as in OutSystems' own templates (`trueDown = false` sends True to the side instead); an If whose
+branch skips straight to where the other branch merges back sends the skip down and the branch with
+nodes to the side, so the skip line doesn't run through those nodes; a comment linked to a node sits
+one column left of it; if anything would land left of x = 300, the whole flow moves right.
+
+Verified 2026-12-08 on Service Studio 11.55.100.65504, preview only (nothing applied or merged):
+
+| Action | Before (overlaps / upward / crossings / through) | After |
+| --- | --- | --- |
+| A screen's OnReady built through MCP, 13 nodes, 12 of them stacked on Start | 66 / 2 / 0 / 143 | 0 / 0 / 0 / 2 |
+| An OutSystems template login action, 35 nodes, 5 Ifs, a handler, 2 comments | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+
+The two remaining "through" lines are a diagonal merge line clipping the corner of the box the
+check assumes (1500 × 560 units). The real node size isn't readable from the Model API, so treat
+that count as approximate.
+
 The relative helpers `Above`, `Below`, `ToTheLeftOf`, `ToTheRightOf` and `ConnectedAbove`, `ConnectedBelow`, `ConnectedToTheLeftOf`, `ConnectedToTheRightOf` all exist (verified 2026-10-17), although the generated `docs/` list only `ConnectedBelow`. `ConnectedBelow` defaults to a 1773-unit separation, so the layout pass's grid overrides build-time positions; run it last. `Into(connector)` (listed in `docs/`) splices a node into an existing connector and makes room below it; see "Inserting into an existing flow" for when to use it.
 
 **Give every node you create a position.** A node created with no position, and not placed with a relative helper, sits at Start's default spot. That includes an exception handler, which no `Connected*` call can reach from the main flow. Place it with `ToTheRightOf(startNode, 3546)` (two 1773-unit columns), so its chain stays clear of the main column and a For Each body (verified 2026-12-08: 0 overlaps without running the layout pass).
