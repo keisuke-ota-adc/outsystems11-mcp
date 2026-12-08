@@ -44,6 +44,12 @@ differs from ODC's published examples in one important way (see § 1).
 > nothing, so it's allowed when the user asks you not to change anything. It still needs an edit
 > session (§ 2), and the session tools are write tools, so give the notice.
 
+> **Fork note.** This copy comes from the fork https://github.com/keisuke-ota-adc/outsystems11-mcp,
+> which adds flow-layout fixes verified on 2026-12-08 (§ 3.1 "Flow layout is a completion gate").
+> If you offer to install the latest skill from the official repository (§ 0), tell the user that
+> it replaces this fork, and that the fork's `scripts/install-fork.ps1 -Restore` (or
+> `install-fork.sh --restore`) is how they switch between the two.
+
 ## Contents
 
 - [When to Use](#when-to-use)

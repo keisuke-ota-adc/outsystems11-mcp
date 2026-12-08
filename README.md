@@ -1,5 +1,91 @@
 # OutSystems 11 MCP
 
+> **About this fork:** a personal fork of [OutSystems/outsystems11-mcp](https://github.com/OutSystems/outsystems11-mcp) that fixes flow nodes stacking on top of each other. The Japanese section below explains how to try it alongside the official skill. The original README follows it.
+
+## このフォークについて
+
+このリポジトリは [OutSystems/outsystems11-mcp](https://github.com/OutSystems/outsystems11-mcp) の個人のフォークで、OutSystems の公式のものではありません。このフォークは本家のスキル servicestudio-mcp-oml に、アクションのフローでノードが重なる問題の修正を加えたものです。
+
+### 本家との違い
+
+本家のスキルを使うと、MCP 経由で作ったアクションのノードが 1 か所に重なることがあります。このフォークのスキルでは次の 4 点を直しました。修正の根拠は 2026-12-08 に Service Studio 11.55.100.65504 で確かめた結果です（[verification/2026-12-08-flow-layout-overlaps.md](verification/2026-12-08-flow-layout-overlaps.md)）。
+
+- 配置の処理（`examples/LayoutActionFlow.cs`）は、線でたどれないノード（コメント、つなぎ忘れのノード）を専用の列に並べます。重なりのチェックは全ノードについて座標の近さで判定します。
+- 既存のフローにノードを 1 つ差し込むとき、スキルは `Into(connector)` を使うようエージェントに求めます。分岐を含むノードを差し込むときは、差し込む行数の分だけ下のノードを下げるよう求めます。
+- コード例は例外ハンドラーを Start の 2 列右に置きます。
+- スキルの「座標を指定しないノードは原点 (0, 0) に置かれる」という記述を、「Start と同じ位置に置かれる」に直しました。
+
+このフォークが変えたのは、スキルの文書とコード例だけです。MCP サーバーは本家と同じく Service Studio に組み込まれたものを使います。そのため、MCP サーバーのポート（デフォルト値は 41820）と、Claude Code への MCP サーバーの登録は、本家のスキルを使うときのままでかまいません。
+
+### 本家のスキルとの切り替え
+
+本家のスキルとフォークのスキルは、同じフォルダー `~/.claude/skills/servicestudio-mcp-oml` に入ります。そのため、2 つのスキルを同時にはインストールできません。
+
+フォーク用のインストーラー（`scripts/install-fork.ps1`、`scripts/install-fork.sh`）は、インストール済みの本家のスキルを `~/.claude/skill-backups/servicestudio-mcp-oml/<日時>` に退避してから、フォークのスキルをコピーします。退避先はスキルのフォルダーの外なので、Claude Code は退避した本家のスキルを読み込みません。インストーラーに `-Restore` を付けて実行すると、フォークのスキルを消し、最も新しい退避を元の場所に戻します。
+
+### 導入手順（Claude Code）
+
+前提として、本家の手順（下の「Getting started」の 1〜3）で、次の 3 つが済んでいる必要があります。本家のスキルをすでに使っている人は、3 つとも済んでいます。
+
+- Service Studio 11.55.91 以降のインストール
+- Service Studio の MCP サーバーの開始
+- Claude Code への MCP サーバーの登録
+
+1. フォークをクローンします。
+
+   ```
+   git clone https://github.com/keisuke-ota-adc/outsystems11-mcp.git
+   cd outsystems11-mcp
+   ```
+
+2. インストーラーを実行します。
+
+   Windows PowerShell:
+
+   ```
+   powershell -ExecutionPolicy Bypass -File scripts\install-fork.ps1
+   ```
+
+   macOS / Linux / Git Bash:
+
+   ```
+   bash scripts/install-fork.sh
+   ```
+
+   インストーラーは引数を付けないと、フォークの main ブランチを GitHub から取得してインストールします。クローンした手元のファイルをインストールするときは、`-Source .`（PowerShell）または `--source .`（bash）を付けます。
+
+3. Claude Code の新しいセッションを始めます。Claude Code はスキルをセッションの開始時に読み込むので、開いていたセッションにはフォークのスキルが反映されません。
+
+4. インストールされたスキルを確かめます。
+
+   ```
+   powershell -ExecutionPolicy Bypass -File scripts\install-fork.ps1 -Status
+   ```
+
+   `Installed: the fork` と、インストールしたコミットが表示されれば、フォークのスキルが入っています。bash では `bash scripts/install-fork.sh --status` です。
+
+### 本家のスキルに戻す
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\install-fork.ps1 -Restore
+```
+
+bash では `bash scripts/install-fork.sh --restore` です。戻したあとも、Claude Code の新しいセッションを始めます。
+
+本家のスキルの退避がない場合（フォークを入れる前に本家のスキルを入れていなかった場合）、インストーラーはフォークのスキルを消すだけです。その場合は、本家のリポジトリの `scripts/install.ps1` で本家のスキルをインストールします。
+
+### フォークのスキルを更新する
+
+フォークのスキルが入っている状態で、同じインストーラーをもう一度実行します。インストーラーは、フォークのスキルを上書きするときは退避を作りません。
+
+### 注意
+
+- Service Studio の MCP サーバーが、スキルの前提（MCP contract 3）より新しい contract を報告すると、エージェントが本家の最新のスキルのインストールを勧めることがあります。本家のスキルをインストールすると、フォークのスキルは本家のスキルに置き換わります。フォークのスキルを使い続けるときは、エージェントの勧めを断ってください。
+- 本家の `scripts/install.ps1` と `scripts/install.sh` は退避を作らずに、フォークのスキルを本家のスキルで上書きします。
+- フォーク用のインストーラーは Claude Code 専用です。Claude Code 以外のエージェント（Copilot、Cursor など）で試すときは、下の「Using other coding agents」の手順を、本家のクローンではなくこのフォークのクローンで行います。`AGENTS.md` などのエージェント向けの指示もフォークの修正に合わせてあります。
+
+---
+
 **Maintain and evolve your OutSystems 11 estate with any coding agent — governed by the O11 lifecycle.**
 
 OutSystems 11 is the stable, trusted foundation your core operations run on. The OutSystems 11 MCP lets you modernize it with confidence: external coding agents read and evolve your O11 applications through a local MCP server embedded in Service Studio — so you get AI speed without the cost, disruption, or risk of a replatform.
