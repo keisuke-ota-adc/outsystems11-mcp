@@ -78,7 +78,9 @@ loop.Target = end;              // exit path
 ## Exception handlers
 
 ```csharp
-var h = act.CreateNode<OutSystems.Model.Logic.Nodes.IExceptionHandlerNode>("AllExceptions");
+var start = act.Nodes.OfType<OutSystems.Model.Logic.Nodes.IStartNode>().Single();
+var h = act.CreateNode<OutSystems.Model.Logic.Nodes.IExceptionHandlerNode>("AllExceptions")
+    .ToTheRightOf(start, 3546);           // two columns right of Start, clear of the main flow
 h.Exception = eSpace.AllExceptions;       // or a user / role exception
 h.AbortTransaction = false;               // default true: the caller's transaction is rolled back
 h.LogError = true;                        // default
@@ -92,7 +94,9 @@ act.CreateNode<OutSystems.Model.Logic.Nodes.IEndNode>().ConnectedBelow(fix);   /
 - Read the message as `<HandlerName>.ExceptionMessage`.
 - `AbortTransaction = true` (the default) rolls back **everything** the request wrote so far, even
   though the flow continues — set it to `false` when the handler is meant to recover.
-- Handlers aren't reachable from Start, so the layout pass has to place them separately.
+- Handlers aren't reachable from Start, so the layout pass has to place them separately. Give the
+  handler a position when you create it as well: with none it sits on Start, and the nodes you
+  chain below it with `ConnectedBelow` land on the main flow's nodes (verified 2026-12-08).
 
 ## Exposed REST APIs
 

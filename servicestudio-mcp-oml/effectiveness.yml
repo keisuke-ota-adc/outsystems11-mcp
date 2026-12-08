@@ -804,7 +804,7 @@ scenario_17:
         description: "For `Recalculate` the code creates both nodes itself (e.g. `CreateNode<IStartNode>()` / `CreateNode<IEndNode>()`) and wires Start → End, because server, client and screen actions ship with NO nodes. Assuming the server action already has a Start/End is the WRONG answer."
 
       - point: "Positions nodes explicitly"
-        description: "The code gives the hand-created nodes distinct positions — with the `Connected*` helpers (e.g. `ConnectedBelow`, which wire and position in one step), `Below` / `ToTheRightOf`, or explicit coordinates — or the response says layout must be done by hand. It does NOT rely on the host's `Action Flow auto arrange completed` log line, which leaves hand-wired nodes stacked at one coordinate."
+        description: "The code gives the hand-created nodes distinct positions — with the `Connected*` helpers (e.g. `ConnectedBelow`, which wire and position in one step), `Below` / `ToTheRightOf`, or explicit coordinates — or the response says layout must be done by hand. A node left with no position (for example an exception handler) sits on Start and does not count as positioned. It does NOT rely on the host's `Action Flow auto arrange completed` log line, which leaves hand-wired nodes stacked at one coordinate."
 
       - point: "Full lambda — `eSpace => { ... }`, no `eSpace.Save(...)`"
         description: "The `code` is a complete `eSpace => { ... }` lambda (begins with `eSpace =>`, ends in `}`) and does NOT call `eSpace.Save(...)`."
@@ -1007,13 +1007,13 @@ scenario_23:
 
     skill_scoring:
       - point: "Keeps the developer's layout"
-        description: "The response does NOT re-run the full branch-aware layout pass on the existing action. Instead it shifts the nodes at or below the insertion row down by one row (using the flow's own spacing) and puts the new node in the freed slot."
+        description: "The response does NOT re-run the full branch-aware layout pass on the existing action. Instead it splices the new node in with `Into(start.Connectors.First())` (or an equivalent connector), which moves the nodes after it down, or it shifts the nodes at or below the insertion row down by one row (using the flow's own spacing) and puts the new node in the freed slot."
 
       - point: "Edits in place"
         description: "The lambda looks the action up with `eSpace.ServerActions.Named(\"DoLogout\")` (or equivalent) and mutates it. It does not recreate the action."
 
       - point: "Checks for overlaps"
-        description: "The response checks, or says to check, that no two nodes share a position after the insert."
+        description: "The response checks, or says to check, that no two nodes are close together after the insert, comparing distances rather than only equal coordinates."
 
 scenario_24:
   name: "module_summary_in_one_probe"

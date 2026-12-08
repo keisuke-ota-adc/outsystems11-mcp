@@ -32,7 +32,8 @@ eSpace => {
     var endNode = loadSampleOrders.CreateNode<OutSystems.Model.Logic.Nodes.IEndNode>().Below(forEachNode);
     forEachNode.Target = endNode;
 
-    var allExceptions = loadSampleOrders.CreateNode<OutSystems.Model.Logic.Nodes.IExceptionHandlerNode>("AllExceptions");
+    // Place it two columns right of Start: a node created with no position sits on Start, and its chain on the main flow.
+    var allExceptions = loadSampleOrders.CreateNode<OutSystems.Model.Logic.Nodes.IExceptionHandlerNode>("AllExceptions").ToTheRightOf(startNode, 3546);
     allExceptions.Exception = eSpace.AllExceptions;
     allExceptions.AbortTransaction = false;
 

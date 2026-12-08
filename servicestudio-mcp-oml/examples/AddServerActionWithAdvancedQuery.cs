@@ -41,7 +41,8 @@ eSpace => {
     forEachNode.Target = endNode;
 
     // Exception handler: its path must finish on its OWN End (sharing the main End is a TrueChange error).
-    var allExceptions = sumBigOrders.CreateNode<OutSystems.Model.Logic.Nodes.IExceptionHandlerNode>("AllExceptions");
+    // Place it two columns right of Start: a node created with no position sits on Start, and its chain on the main flow.
+    var allExceptions = sumBigOrders.CreateNode<OutSystems.Model.Logic.Nodes.IExceptionHandlerNode>("AllExceptions").ToTheRightOf(startNode, 3546);
     allExceptions.Exception = eSpace.AllExceptions;
     allExceptions.AbortTransaction = false;
     var onError = sumBigOrders.CreateNode<OutSystems.Model.Logic.Nodes.IAssignNode>().ConnectedBelow(allExceptions);

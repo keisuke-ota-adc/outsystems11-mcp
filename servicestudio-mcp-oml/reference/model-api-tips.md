@@ -67,36 +67,77 @@ In addition to making sure that the flow is logically correct, you should also e
 ##### Inserting into an existing flow
 
 Developers lay out their own flows, often with conventions such as True branches going right.
-Re-running the full layout pass on their action rearranges all of it. When you add a node to an
-existing flow, make room locally instead (verified 2026-10-17 on an 11-node flow: 9 nodes shifted
-one row, the Start node and a comment above the insertion point left alone, 0 overlaps):
+Re-running the full layout pass on their action rearranges all of it. When you add nodes to an
+existing flow, make room locally instead. Which recipe depends on what you insert.
+
+**One node with a single outgoing connector (Assign, Run Server Action, …): use `Into`.**
+`node.Into(connector)` rewires `source → node → old target`, puts the node in the old target's
+slot, and moves the old target and the nodes after it down to make room. Verified 2026-12-08 on
+Service Studio 11.55.100.65504: inserting into Start → A → B → End wired A → X → B and moved B and
+End down about 1,800 units, 0 overlaps. That test used a straight flow. On a flow with side
+branches, run the check below afterwards.
 
 ```csharp
 var act = eSpace.ServerActions.Named("DoLogout");
 var start = act.Nodes.OfType<OutSystems.Model.Logic.Nodes.IStartNode>().Single();
-var before = start.Target;                       // the new node goes between Start and this
-var b = (OutSystems.Model.IFlowNode)before;
-// Row height = the flow's own spacing; fall back to the 1371 grid.
-int row = Math.Abs(b.VerticalPosition - ((OutSystems.Model.IFlowNode)start).VerticalPosition);
-if (row < 600) row = 1371;
-int y0 = b.VerticalPosition;
-// 1) Shift every node at or below the insertion row, in all columns, comments included.
-foreach (var n in act.Nodes.OfType<OutSystems.Model.IFlowNode>().Where(n => n.VerticalPosition >= y0))
-    n.VerticalPosition += row;
-// 2) Put the new node in the freed slot and wire it in.
-var log = act.CreateNode<OutSystems.Model.Logic.Nodes.IExecuteServerActionNode>("LogMessage");
-log.HorizontalPosition = b.HorizontalPosition;
-log.VerticalPosition = y0;
+var log = act.CreateNode<OutSystems.Model.Logic.Nodes.IExecuteServerActionNode>("LogMessage")
+    .Into(start.Connectors.First());             // between Start and its old target
 log.Action = eSpace.References.SelectMany(r => r.ServerActions).First(a => a.Name == "LogMessage");
-start.Target = log;
-log.Target = before;
-// 3) Check: no two nodes share a cell.
+```
+
+**Don't use `Into` for an If or a Switch.** On an If it wires the old target as the **False**
+branch and leaves True empty (verified 2026-12-08). A second `Into` on the If's connector then
+lands on the False branch too.
+
+**Several nodes, or a node with branches: make room for every row they take.** Shift the nodes
+at or below the insertion row by *k* rows, where *k* is the number of rows the inserted nodes
+span, then give each new node explicit coordinates in the freed rows. Shifting by one row is not
+enough: with an If and two branches, a one-row shift put the True branch exactly on top of the
+node it merges back into (verified 2026-12-08). The *k*-row shift below gave 0 overlaps on the
+same flow:
+
+```csharp
+var act = eSpace.ServerActions.Named("ValidateOrder");
+var a = act.Nodes.OfType<OutSystems.Model.Logic.Nodes.IAssignNode>().Single(n => n.Label == "PrepareOrder"); // insert after this (an Assign has a Label, not a Name)
+var b = a.Target;                                                                                           // ...and before this
+// Row height = the flow's own spacing; fall back to the 1371 grid. Column width = the Connected* default.
+int rowH = b.VerticalPosition - a.VerticalPosition; if (rowH < 0) rowH = -rowH; if (rowH < 600) rowH = 1371;
+int colW = 1773;
+int x0 = b.HorizontalPosition, y0 = b.VerticalPosition, k = 2;   // the If on one row, its branches on the next
+// 1) Shift every node at or below the insertion row by k rows, in all columns, comments included.
+foreach (var n in act.Nodes.Where(n => n.VerticalPosition >= y0)) n.VerticalPosition += k * rowH;
+// 2) Put the new nodes in the freed rows, then wire them.
+var iff = act.CreateNode<OutSystems.Model.Logic.Nodes.IIfNode>();
+iff.HorizontalPosition = x0; iff.VerticalPosition = y0;
+var valid = act.CreateNode<OutSystems.Model.Logic.Nodes.IAssignNode>("MarkValid");
+valid.HorizontalPosition = x0; valid.VerticalPosition = y0 + rowH;
+var invalid = act.CreateNode<OutSystems.Model.Logic.Nodes.IAssignNode>("MarkInvalid");
+invalid.HorizontalPosition = x0 + colW; invalid.VerticalPosition = y0 + rowH;
+a.Target = iff; iff.TrueTarget = valid; iff.FalseTarget = invalid; valid.Target = b; invalid.Target = b;
+// Then set the If's condition and the assignments as usual.
+```
+
+**Check, after either recipe: no two nodes close together.** Compare distances, not equal
+coordinates. A developer's layout isn't on a grid, and a node created with no position sits at
+Start's default spot, 4 units from where the layout pass puts Start (verified 2026-12-08), so an
+equal-coordinate check misses overlaps you can see. Half a grid cell (914 × 685) is the threshold
+the layout pass uses:
+
+```csharp
+var all = act.Nodes.ToList();
+var close = new List<string>();
+for (int i = 0; i < all.Count; i++)
+    for (int j = i + 1; j < all.Count; j++) {
+        int dx = all[i].HorizontalPosition - all[j].HorizontalPosition, dy = all[i].VerticalPosition - all[j].VerticalPosition;
+        if (dx > -914 && dx < 914 && dy > -685 && dy < 685) close.Add(all[i].GetType().Name + "~" + all[j].GetType().Name);
+    }
+if (close.Count > 0) throw new Exception("LAYOUT-CHECK failed: overlapping " + string.Join(",", close));
 ```
 
 Inserting into a branch works the same way: use the branch node's position as `y0`, and restrict
 the shift to nodes in that branch's column and the columns to its right if the other branches
-should stay put. The check is "no shared cell". Don't require "no upward edge" on a flow you
-didn't draw, because existing layouts can contain intentional quirks.
+should stay put. Don't require "no upward edge" on a flow you didn't draw, because existing
+layouts can contain intentional quirks.
 
 ##### Walking a flow — typed, no reflection
 
@@ -120,11 +161,13 @@ Full lambda: [`../examples/LayoutActionFlow.cs`](../examples/LayoutActionFlow.cs
 - **Place nodes in topological order over the forward edges.** row = max over predecessors, so a merge sits below its deepest branch. column = min over predecessors, so a merge returns to the main column.
 - **Collision shift.** If the target cell is taken, move one column right until it's free, and let the node's successors follow it.
 - **Exception-handler paths aren't reachable from Start.** Place each handler chain with the same rules, starting two columns right of everything placed so far.
-- **Skip nodes the walk never reached** rather than defaulting them to (0, 0), which stacks them on top of Start.
-- **Final check before you merge:** no two nodes share a cell, and no forward edge points upward. The example throws `LAYOUT-CHECK failed` otherwise.
+- **Park the nodes the walk never reached** (comments, unwired nodes) one per row in a column right of everything placed. Don't leave them where they are: a node created with no position sits at Start's default spot ((3196, 800) on Service Studio 11.55.100.65504, verified 2026-12-08), so it stays stacked on Start. Don't default them to (0, 0) either. An unwired node is also a TrueChange error (`RequiredConnector_In` / `_Out`); parking only keeps it visible.
+- **Final check before you merge, over every node of the action:** no two nodes closer than half a grid cell (914 × 685), and no forward edge points upward. The example throws `LAYOUT-CHECK failed` otherwise. An equal-coordinate check is not enough: once the pass moves Start to (3200, 800), a node left at (3196, 800) is 4 units away and passes it (verified 2026-12-08).
 - The positions are a node layout only. Connectors have no waypoint or bend API, so in a very dense flow a crossing can still remain.
 
-The relative helpers `Above`, `Below`, `ToTheLeftOf`, `ToTheRightOf` and `ConnectedAbove`, `ConnectedBelow`, `ConnectedToTheLeftOf`, `ConnectedToTheRightOf` all exist (verified 2026-10-17), although the generated `docs/` list only `ConnectedBelow`. `ConnectedBelow` defaults to a 1773-unit separation, so the layout pass's grid overrides build-time positions; run it last.
+The relative helpers `Above`, `Below`, `ToTheLeftOf`, `ToTheRightOf` and `ConnectedAbove`, `ConnectedBelow`, `ConnectedToTheLeftOf`, `ConnectedToTheRightOf` all exist (verified 2026-10-17), although the generated `docs/` list only `ConnectedBelow`. `ConnectedBelow` defaults to a 1773-unit separation, so the layout pass's grid overrides build-time positions; run it last. `Into(connector)` (listed in `docs/`) splices a node into an existing connector and makes room below it; see "Inserting into an existing flow" for when to use it.
+
+**Give every node you create a position.** A node created with no position, and not placed with a relative helper, sits at Start's default spot. That includes an exception handler, which no `Connected*` call can reach from the main flow. Place it with `ToTheRightOf(startNode, 3546)` (two 1773-unit columns), so its chain stays clear of the main column and a For Each body (verified 2026-12-08: 0 overlaps without running the layout pass).
 
 Applies to server/client/screen actions, service actions and exposed REST methods alike — all expose `Nodes` with typed `Connectors`.
 

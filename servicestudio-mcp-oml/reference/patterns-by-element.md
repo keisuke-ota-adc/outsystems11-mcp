@@ -542,6 +542,7 @@ visual layout. See [`model-api-tips.md`](model-api-tips.md) §
 
 **Completion gate:** any action with new or spliced nodes must get the full branch-aware
 layout pass before merge (`ArrangeAllNodes()` alone is not enough), and splice
-links must be verified because `.Target` silently no-ops on fresh
-`CreateNode`'d nodes. Full rule in SKILL.md § "Flow layout is a completion
-gate".
+links must be read back. (Earlier builds dropped `.Target` on fresh `CreateNode`'d
+nodes; this didn't reproduce on 2026-09-30 or 2026-12-08, but checking costs
+nothing.) An existing flow gets a local insert instead. Full rule in SKILL.md
+§ "Flow layout is a completion gate".

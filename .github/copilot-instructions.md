@@ -45,9 +45,12 @@ condensed restatement; `SKILL.md` wins if they ever disagree.
   The probe throws before saving, so use it even when asked not to change anything. It still
   needs an edit session: start one, probe, end it, and give the Beta notice for those calls.
   Don't probe inside a session you didn't start (SKILL.md § 2).
-- **Keep the developer's layout when you edit an existing flow.** Shift the nodes below the
-  insertion point and place the new node in the gap. Use the full layout pass only on flows
-  you created.
+- **Keep the developer's layout when you edit an existing flow.** Splice one node in with
+  `node.Into(connector)` (not for an If or Switch). For several nodes or a branching node, shift
+  the nodes below the insertion point by as many rows as the new nodes take and place them in
+  the gap. Use the full layout pass only on flows you created.
+- **Give every node a position, and check distances, not equal coordinates.** A node created
+  with no position sits on Start; place exception handlers with `ToTheRightOf(startNode, 3546)`.
 
 ## Non-negotiable rules for `applyModelApiCode`
 

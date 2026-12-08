@@ -723,14 +723,28 @@ before the task counts as complete. How depends on who drew the flow:
   - a branch-aware walk from the Start node that places each If, Switch and For Each
     branch in its own column and puts merge points below their deepest branch;
   - `Connected*` helpers preferred over setting `Target` by hand;
+  - every node the walk can't reach (comments, unwired nodes) parked in a column of its own;
   - a splice-link read-back;
-  - a final check that no two nodes share a grid cell and no forward edge points upward.
+  - a final check, over **every** node, that no two nodes are closer than half a grid cell
+    and no forward edge points upward.
 - **An existing flow you edited keeps the developer's layout. Don't re-run the full
-  pass on it**, because that would rearrange their branches. Insert locally: shift every
-  node at or below the insertion row down by one row of the flow's own spacing, put the
-  new node in the freed slot, wire it, and check that no two nodes share a cell
-  (verified 2026-10-17). Recipe: [`reference/model-api-tips.md`](reference/model-api-tips.md)
-  § "Inserting into an existing flow".
+  pass on it**, because that would rearrange their branches. Insert locally:
+  - **one node with a single outgoing connector:** `node.Into(connector)`, which splices it in
+    and moves the nodes after it down (verified 2026-12-08). Not for an If or a Switch: on an If,
+    `Into` makes the old target the False branch;
+  - **several nodes, or an If / Switch with branches:** shift every node at or below the
+    insertion row down by as many rows as the new nodes take, in the flow's own spacing, and
+    give each new node explicit coordinates. A one-row shift puts a branch on top of the node
+    it merges into (verified 2026-12-08).
+
+  Then check that no two nodes are close together. Recipes:
+  [`reference/model-api-tips.md`](reference/model-api-tips.md) § "Inserting into an existing flow".
+
+**A node created with no position sits on Start** (Start's default spot, (3196, 800) on
+11.55.100.65504; verified 2026-12-08), and so do the nodes chained below it on the main flow's
+nodes. Give every node a position when you create it, the exception handler included
+(`ToTheRightOf(startNode, 3546)`). Compare distances, not equal coordinates, when you check:
+after the layout pass moves Start to (3200, 800), a node left at (3196, 800) is 4 units away.
 
 A flow that is logically correct but visually tangled
 is not done; treat this as a hard precondition of the auto-merge above, not

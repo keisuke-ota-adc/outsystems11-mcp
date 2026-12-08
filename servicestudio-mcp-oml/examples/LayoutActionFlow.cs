@@ -1,5 +1,6 @@
-// Lay out every node of the server action SumBigOrders on a grid: branch-aware placement (If False, Switch conditions and For Each bodies in their own columns), merge points below their deepest branch, no shared cells, exception-handler paths in their own columns
+// Lay out every node of the server action SumBigOrders on a grid: branch-aware placement (If False, Switch conditions and For Each bodies in their own columns), merge points below their deepest branch, no shared cells, exception-handler paths in their own columns, and every node the walk can't reach (comments, unwired nodes) parked in a column of its own
 // Context: typed Model API only (the MCP sandbox rejects reflection). Run it in the same lambda as the edit, or as a follow-up call, before omlMerge. Verified live 2026-10-17 (If merge + 3-way Switch + For Each + exception handler: 0 overlaps, 0 upward edges, 0 crossings; the previous BFS gave 6 overlaps / 6 crossings on the same flow).
+// Verified live 2026-12-08 on Service Studio 11.55.100.65504: without the parking step, a comment created with no position stayed at Start's default spot (3196, 800) while Start moved to (3200, 800). The two sat 4 units apart, so a same-coordinate check passed while they overlapped on screen. The final check therefore covers every node and compares distances, not equal coordinates.
 
 using OutSystems.Model;
 using OutSystems.Model.Enumerations;
@@ -74,13 +75,29 @@ eSpace => {
     foreach (var handler in act.Nodes.OfType<OutSystems.Model.Logic.Nodes.IExceptionHandlerNode>())
         if (!col.ContainsKey(handler)) Place(handler, (col.Count == 0 ? 0 : col.Values.Max()) + 2);
 
-    // Final check (the completion gate): no shared cell, no forward edge pointing upward.
-    var upward = col.Keys.SelectMany(n => Succ(n).Where(e => col.ContainsKey(e.t) && !back.Contains((n, e.t)) && row[e.t] < row[n]).Select(e => n.GetType().Name + "->" + e.t.GetType().Name)).ToList();
-    if (used.Count != col.Count || upward.Count > 0) throw new Exception("LAYOUT-CHECK failed: " + string.Join(",", upward));
+    // Nodes the walk never reached (comments, nodes left unwired) would keep their build-time position,
+    // which for a node created with no position is Start's default spot. Park them one per row in a
+    // column right of everything placed so far. An unwired node is also a TrueChange error
+    // (RequiredConnector_In / _Out): parking it only keeps it visible, it doesn't fix the wiring.
+    int parkCol = (col.Count == 0 ? 0 : col.Values.Max()) + 2, parkRow = 0;
+    foreach (var n in act.Nodes)
+        if (!col.ContainsKey(n)) { col[n] = parkCol; row[n] = parkRow++; used.Add((parkCol, parkRow - 1)); }
 
-    // Grid: 1828 x 1371 units, origin (3200, 800). Nodes never reached are left where they are.
+    // Grid: 1828 x 1371 units, origin (3200, 800).
     foreach (var n in col.Keys) {
         n.HorizontalPosition = 3200 + col[n] * 1828;
         n.VerticalPosition = 800 + row[n] * 1371;
     }
+
+    // Final check (the completion gate), over EVERY node of the action:
+    // no two nodes closer than half a grid cell, and no forward edge pointing upward.
+    var all = act.Nodes.ToList();
+    var close = new List<string>();
+    for (int i = 0; i < all.Count; i++)
+        for (int j = i + 1; j < all.Count; j++) {
+            int dx = all[i].HorizontalPosition - all[j].HorizontalPosition, dy = all[i].VerticalPosition - all[j].VerticalPosition;
+            if (dx > -914 && dx < 914 && dy > -685 && dy < 685) close.Add(all[i].GetType().Name + "~" + all[j].GetType().Name);
+        }
+    var upward = col.Keys.SelectMany(n => Succ(n).Where(e => col.ContainsKey(e.t) && !back.Contains((n, e.t)) && row[e.t] < row[n]).Select(e => n.GetType().Name + "->" + e.t.GetType().Name)).ToList();
+    if (close.Count > 0 || upward.Count > 0) throw new Exception("LAYOUT-CHECK failed: overlapping " + string.Join(",", close) + "; upward " + string.Join(",", upward));
 }
