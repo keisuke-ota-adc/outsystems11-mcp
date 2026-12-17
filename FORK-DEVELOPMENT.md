@@ -1,0 +1,81 @@
+# フォークの開発メモ
+
+このファイルは [keisuke-ota-adc/outsystems11-mcp](https://github.com/keisuke-ota-adc/outsystems11-mcp) を開発する人のためのメモです。使い方は README の「このフォークについて」にあります。
+
+## ブランチのルール
+
+| ブランチ | 中身 | 用途 |
+|---|---|---|
+| `main` | 本家の `main` に、このフォークの修正とフォーク専用のファイルを足したもの | フォーク用のインストーラーが取得する。社内に配るのはこのブランチ |
+| `fix/*` | 本家の `main` から切った修正だけ | 本家に PR を出す候補。フォーク専用のファイルを入れない |
+| `feat/*` | 試作 | 確かめてから `main` にマージする |
+
+フォーク専用のファイルは次のとおりです。本家に出す `fix/*` のブランチにはこれらを入れません。
+
+- `scripts/install-fork.ps1`、`scripts/install-fork.sh`
+- README の冒頭の「このフォークについて」の節
+- `servicestudio-mcp-oml/SKILL.md` の「Fork note」の段落
+- このファイル（`FORK-DEVELOPMENT.md`）と、`CLAUDE.md` の末尾の「Fork」の節
+
+リモートは、`origin` がこのフォーク、`upstream` が本家（OutSystems/outsystems11-mcp）です。
+
+## 本家の更新を取り込む
+
+```
+git fetch upstream
+git switch main
+git merge upstream/main
+```
+
+README の冒頭と SKILL.md の冒頭は、本家の変更とぶつかりやすい場所です。ぶつかったら、本家の変更を取り込んだうえで、フォーク専用の節を残します。本家が MCP contract を上げたときは、本家の CONTRIBUTING.md の手順に従います。
+
+## 変更の確かめ方
+
+このリポジトリにはテストの実行環境がありません。スキルの記述を変えたら、Service Studio の実機で確かめます。
+
+- Service Studio で試してよいモジュールを開き、MCP サーバーを開始します。このリポジトリの `.mcp.json` に、MCP サーバーが `servicestudio` という名前で登録してあります。
+- 何も保存せずに確かめるときは、ラムダの最後で例外を投げるプローブを使います（`examples/ProbeModelWithException.cs`）。プローブは作業コピーにもモジュールにも変更を残しません。
+- 確かめた結果は本家の流儀に合わせて「verified 日付」と Service Studio のバージョンを本文に書き、表にまとめるときは `verification/` に置きます。
+- スキルを手元の Claude Code で試すときは、`scripts/install-fork.ps1 -Source .` で入れて、Claude Code の新しいセッションを始めます。
+
+## これまでに分かっていること
+
+2026-12-08 に、Service Studio 11.55.100.65504（MCP contract 2）で確かめた内容です。詳しくは `verification/2026-12-08-flow-layout-overlaps.md` にあります。
+
+- 座標を指定せずに作ったノードは Start と同じ (3196, 800) に置かれます。
+- `ConnectedBelow` などの相対位置のヘルパーの間隔は 1773 です。
+- `Into(connector)` は、ノードを接続線の途中に入れ、後ろのノードを下へずらします。If に使うと、元の接続先が False 側になります。
+- `CreateNode<IAssignNode>("X")` の文字列は Assign の `Label` になりません。
+- ラムダの途中で `return` すると、MCP サーバーが末尾に足す保存の処理が実行されず、変更がエラーも出ないまま捨てられます。
+- Model API にはアクションのフローを整列する関数がありません（`ArrangeAllNodes()` は画面フロー用）。接続線の API は `Source` と `Target` だけで、線の経路は指定できません。
+
+## 改善の候補
+
+優先度はまだ決めていません。
+
+### 本家への提案
+
+- `fix/flow-layout-overlaps` の修正を、本家への PR にまとめる。本家が外部からの PR を受け付けているかは、まだ確かめていません。
+
+### 開発のためのツール
+
+- ラムダのファイルを Service Studio の MCP サーバーに直接送るスクリプトを作る。今は長いラムダをエージェントが手で貼り付けていて、貼り間違いの余地があります。接続の承認はこれまでどおり Service Studio でユーザーが押します。
+- `effectiveness.yml` の評価を実行する。本家の評価には skill-forge プラグインが必要で、まだ一度も実行していません。
+
+### フローの整列（`examples/TidyActionFlow.cs`）
+
+- 適用して Service Studio で見た目を確かめたアクションは、1 件だけです。
+- ノードの大きさを推定値（1500 × 560）で判定しています。Service Studio の画面で実際の大きさを測ると、判定の精度が上がります。
+- Switch と For Each を含むフローには、整列の追加のルールをまだ試していません。
+- 合流点に向かう斜めの線がノードの角をかすめることがあります（適用したアクションで 2 本）。
+- BPT（Process）のフローは、ノードの型が違うので対象外です。
+- `LayoutActionFlow.cs` と `TidyActionFlow.cs` で、配置の処理が重複しています。
+
+### 重なりのチェックの強制
+
+- 今はマージの前の重なりのチェックをエージェントがスキルの指示に従って行うだけです。チェックを強制するには、Service Studio の MCP サーバーとの間に入るプロキシの MCP サーバーか、Claude Code の hook が必要です。
+
+### その他
+
+- この PC の Service Studio は MCP contract 2 を報告し、スキルは contract 3 向けに書かれています。contract 3 で変わるのは Secret のサイトプロパティの扱いだけです。
+- 分岐を含む複数のノードの差し込みに `Into` を使えるかは、まだ確かめていません。

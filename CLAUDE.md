@@ -19,3 +19,13 @@ Note the distinction: working **on** this repo means editing the skill content. 
 - A contract change is never a one-file edit: keep SKILL.md, the relevant `reference/` file(s), any affected `integration-examples/` transcript, the matching `effectiveness.yml` `scenario_*` points, **and the harness adapters that restate the contract** (`AGENTS.md`, `.github/copilot-instructions.md`, `.github/chatmodes/*.chatmode.md`, `.github/prompts/*.prompt.md`) in sync in the same change (see CONTRIBUTING.md "Development Workflow" and "Pull Request Process").
 - The skill is written for one MCP contract number (SKILL.md § 0, `reference/contracts.md`). Moving it to a new number has its own checklist and release step: CONTRIBUTING.md "When Service Studio reports a new MCP contract number".
 - Tool names are exact host camelCase (`applyModelApiCode`, `getDataModel`, `omlMerge`, …). The old `oml_`-prefixed snake_case names no longer exist — never reintroduce them.
+
+## Fork (keisuke-ota-adc/outsystems11-mcp)
+
+This checkout is a fork. Read [FORK-DEVELOPMENT.md](./FORK-DEVELOPMENT.md) before changing anything: it holds the branch rules, how to verify a change live, what is already known, and the improvement backlog.
+
+- `main` = upstream `main` + this fork's fixes + fork-only files (the `install-fork` scripts, the Japanese section at the top of README, the "Fork note" in SKILL.md, FORK-DEVELOPMENT.md, this section). The fork installer pulls `main`.
+- `fix/*` branches start from upstream `main` and carry fixes only, no fork-only files, so they can become upstream PRs. `feat/*` branches are prototypes.
+- Remotes: `origin` is the fork, `upstream` is OutSystems/outsystems11-mcp.
+- Verify every claim live in Service Studio (a throw-probe saves nothing) and record "verified <date>" with the Service Studio version, as upstream does.
+- Japanese text in README and FORK-DEVELOPMENT.md is written for colleagues; English elsewhere follows upstream.
