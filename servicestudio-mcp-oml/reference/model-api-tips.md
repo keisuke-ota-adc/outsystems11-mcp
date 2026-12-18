@@ -185,7 +185,11 @@ flows (`ArrangeAllNodes()` belongs to `IUIFlow`, the screen flow), and connector
 Rules on top of the layout pass: Start keeps its position; an If's side branch stays on the If's row,
 as in OutSystems' own templates (`trueDown = false` sends True to the side instead); an If whose
 branch skips straight to where the other branch merges back sends the skip down and the branch with
-nodes to the side, so the skip line doesn't run through those nodes; a comment linked to a node sits
+nodes to the side, so the skip line doesn't run through those nodes; otherwise, a branch that ends
+abnormally (every way out of it raises an exception or passes an Error message), or that ends normally
+within three nodes while the other branch goes on, takes the side and the other branch goes down,
+whether it is True or False, so the normal path reads top to bottom (the preview gives the reason per
+If in its `D|` lines; verified 2026-12-18 on 11.55.101.65529, preview only); a comment linked to a node sits
 one column left of it; if anything would land left of x = 300, the whole flow moves right.
 
 Verified 2026-12-08 on Service Studio 11.55.100.65504, preview only (nothing applied or merged):

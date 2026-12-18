@@ -1,6 +1,6 @@
 // Tidy an existing action flow on request: re-place every node by fixed rules, keep comments next to the node they annotated, and refuse to move anything unless the result has no overlapping nodes and no forward edge pointing upward. Preview first (apply = false): nothing is saved, and the PROBE output lists each node's position before and after.
-// Context: run it only when the user asks to tidy a named action, because it replaces the developer's layout. Typed Model API only. Rules: Start stays where it is; If True straight down and False one column right on the If's row, as in OutSystems' own templates (trueDown = false swaps them); an If whose branch skips straight to where the other branch merges back sends the skip down and the branch with nodes to the side, so the skip line doesn't run through those nodes; Switch conditions i columns right, Otherwise down; For Each body one column right on its row, exit down; merges below their deepest branch, back in the main column; exception-handler chains in their own columns to the right; a comment linked to a node sits one column left of it, other comments keep their offset from the nearest node; unreachable nodes parked in a column of their own. Verified live 2026-12-08 on Service Studio 11.55.100.65504 (preview only).
-// Output lines (preview): "M|before|overlaps|upward|crossings|lines-through-nodes", "M|after|…", then "N|id|type|label|x0|y0|x1|y1" per node and "E|from|to|kind" per connector (kind T/F = If True/False, C = For Each body, S/O = Switch condition/Otherwise). Crossings count straight lines between node positions, an approximation of what Studio draws.
+// Context: run it only when the user asks to tidy a named action, because it replaces the developer's layout. Typed Model API only. Rules: Start stays where it is; If True straight down and False one column right on the If's row, as in OutSystems' own templates (trueDown = false swaps them); an If whose branch skips straight to where the other branch merges back sends the skip down and the branch with nodes to the side, so the skip line doesn't run through those nodes; otherwise, when one branch ends abnormally (every way out of it raises an exception or passes an Error message) or ends normally within three nodes while the other goes on, that branch takes the side and the other goes down, whether it is True or False; Switch conditions i columns right, Otherwise down; For Each body one column right on its row, exit down; merges below their deepest branch, back in the main column; exception-handler chains in their own columns to the right; a comment linked to a node sits one column left of it, other comments keep their offset from the nearest node; unreachable nodes parked in a column of their own. Verified live 2026-12-08 on Service Studio 11.55.100.65504 (preview only); the abnormal-branch rule verified 2026-12-18 on 11.55.101.65529 (preview only).
+// Output lines (preview): "M|before|overlaps|upward|crossings|lines-through-nodes", "M|after|…", then "N|id|type|label|x0|y0|x1|y1" per node and "E|from|to|kind" per connector (kind T/F = If True/False, C = For Each body, S/O = Switch condition/Otherwise), and "D|if-id|which branch goes down|why" per If. Crossings count straight lines between node positions, an approximation of what Studio draws.
 
 using OutSystems.Model;
 using OutSystems.Model.Enumerations;
@@ -78,12 +78,71 @@ eSpace => {
         return skipCache[i];
     }
 
+    // Happy path (S1): when one branch of an If ends abnormally and the other doesn't, the abnormal
+    // branch takes the side column and the other goes down, whether it is True or False.
+    // A branch's own nodes are the ones reachable from its target but not from the other target.
+    // A branch ends abnormally only if every way out of it does: each of its ends is a Raise Exception
+    // or an End reached through an Error message, and it never rejoins the other branch. An abnormal
+    // ending found deeper, under a nested If whose other side ends normally, doesn't count.
+    // Scores, strongest first: raises an exception (3), shows an error message (2), ends normally
+    // within three nodes while the other branch goes on longer (1). Equal scores keep trueDown.
+    HashSet<OutSystems.Model.Logic.Nodes.IActionNode> Reach(OutSystems.Model.Logic.Nodes.IActionNode from, OutSystems.Model.Logic.Nodes.IActionNode avoid) {
+        var seen = new HashSet<OutSystems.Model.Logic.Nodes.IActionNode>();
+        var todo = new List<OutSystems.Model.Logic.Nodes.IActionNode> { from };
+        while (todo.Count > 0) {
+            var x = todo[todo.Count - 1]; todo.RemoveAt(todo.Count - 1);
+            if (x == avoid || !seen.Add(x)) continue;
+            todo.AddRange(Next(x));
+        }
+        return seen;
+    }
+    // How a branch ends: normal = it rejoins the other branch, or one of its dead ends (an End, a screen
+    // destination, …) is neither a Raise Exception nor reached through an Error message in the branch;
+    // raises / errorMsg = how its abnormal ends look.
+    (bool normal, bool raises, bool errorMsg) Outcome(HashSet<OutSystems.Model.Logic.Nodes.IActionNode> own, OutSystems.Model.Logic.Nodes.IIfNode i) {
+        bool rejoins = own.Any(n => Next(n).Any(s => s != i && !own.Contains(s)));
+        var errs = own.Where(n => n is OutSystems.Model.Logic.Nodes.IMessageNode m && m.Type == MessageType.Error).ToList();
+        var ends = own.Where(n => !Next(n).Any() && !(n is OutSystems.Model.Logic.Nodes.IRaiseExceptionNode)).ToList();
+        bool normalEnd = ends.Any(e => !errs.Any(m => m == e || Reaches(m, e, i)));
+        return (rejoins || normalEnd, own.Any(n => n is OutSystems.Model.Logic.Nodes.IRaiseExceptionNode), errs.Count > 0);
+    }
+    (int score, string why) Abnormal(HashSet<OutSystems.Model.Logic.Nodes.IActionNode> own, HashSet<OutSystems.Model.Logic.Nodes.IActionNode> other, OutSystems.Model.Logic.Nodes.IIfNode i) {
+        var o = Outcome(own, i);
+        if (!o.normal && o.raises) return (3, "raises an exception");
+        if (!o.normal && o.errorMsg) return (2, "shows an error message");
+        bool endsHere = !own.Any(n => Next(n).Any(s => s != i && !own.Contains(s)));
+        if (o.normal && endsHere && own.Count <= 3 && Outcome(other, i).normal && other.Count > own.Count) return (1, "ends early");
+        return (0, "");
+    }
+    var sideCache = new Dictionary<OutSystems.Model.Logic.Nodes.IActionNode, (bool tDown, string why)>();
+    (bool tDown, string why) Side(OutSystems.Model.Logic.Nodes.IIfNode i) {
+        if (!sideCache.ContainsKey(i)) {
+            int sk = Skip(i);
+            (bool, string) v;
+            if (sk == 2) v = (true, "True skips to the merge point");
+            else if (sk == 1) v = (false, "False skips to the merge point");
+            else if (i.TrueTarget == null || i.FalseTarget == null || i.TrueTarget == i.FalseTarget) v = (trueDown, "default");
+            else {
+                var rt = Reach(i.TrueTarget, i);
+                var rf = Reach(i.FalseTarget, i);
+                var ownT = new HashSet<OutSystems.Model.Logic.Nodes.IActionNode>(rt.Where(n => !rf.Contains(n)));
+                var ownF = new HashSet<OutSystems.Model.Logic.Nodes.IActionNode>(rf.Where(n => !rt.Contains(n)));
+                var at = Abnormal(ownT, ownF, i);
+                var af = Abnormal(ownF, ownT, i);
+                if (at.score > af.score) v = (false, "True " + at.why);
+                else if (af.score > at.score) v = (true, "False " + af.why);
+                else v = (trueDown, at.score == 0 ? "default: neither branch ends abnormally" : "default: both branches score the same (" + at.why + ")");
+            }
+            sideCache[i] = v;
+        }
+        return sideCache[i];
+    }
+
     // Outgoing edges with their placement offset (target, column offset, row offset) and kind.
     List<(OutSystems.Model.Logic.Nodes.IActionNode t, int dc, int dr, string k)> Succ(OutSystems.Model.Logic.Nodes.IActionNode n) {
         var r = new List<(OutSystems.Model.Logic.Nodes.IActionNode, int, int, string)>();
         if (n is OutSystems.Model.Logic.Nodes.IIfNode i) {
-            int sk = Skip(i);
-            bool tDown = sk == 2 ? true : sk == 1 ? false : trueDown;   // the skipping branch goes down
+            bool tDown = Side(i).tDown;   // a skipping branch goes down; otherwise the happy branch does (S1)
             // The side branch stays on the If's row, so its line is horizontal, as in OutSystems' own templates.
             if (i.TrueTarget != null) r.Add((i.TrueTarget, tDown ? 0 : 1, tDown ? 1 : 0, "T"));
             if (i.FalseTarget != null) r.Add((i.FalseTarget, tDown ? 1 : 0, tDown ? 0 : 1, "F"));
@@ -199,8 +258,9 @@ eSpace => {
     var after = Metrics("after", ax, ay);
     var am = after.Split('|');
 
-    // No `return` anywhere: the host appends eSpace.Save(...) after the last statement,
-    // so returning early would skip the save and silently drop the move.
+    // No top-level `return`: earlier releases appended eSpace.Save(...) after the last statement, so
+    // returning early skipped the save and silently dropped the move (11.55.100.65504, verified
+    // 2026-12-08). 11.55.101.65529 saves after the lambda instead (verified 2026-12-18).
     string Label(OutSystems.Model.Logic.Nodes.IActionNode n) {
         var t = n.ToString().Replace("|", "/").Replace("\n", " ").Replace("\r", " ");
         return t.Length > 40 ? t.Substring(0, 40) : t;
@@ -215,6 +275,7 @@ eSpace => {
         var lines = new List<string> { "ACTION|" + actionPath + "|trueDown=" + trueDown, before, after };
         foreach (var n in nodes) lines.Add("N|" + id[n] + "|" + n.GetType().Name + "|" + Label(n) + "|" + bx[n] + "|" + by[n] + "|" + ax[n] + "|" + ay[n]);
         foreach (var e in edges) lines.Add("E|" + id[e.s] + "|" + id[e.t] + "|" + e.k);
+        foreach (var i in nodes.OfType<OutSystems.Model.Logic.Nodes.IIfNode>()) lines.Add("D|" + id[i] + "|" + (Side(i).tDown ? "True down" : "False down") + "|" + Side(i).why);
         throw new Exception("PROBE:\n" + string.Join("\n", lines));
     }
 }
