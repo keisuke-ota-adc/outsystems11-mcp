@@ -9,6 +9,8 @@
 # directory, so Claude Code doesn't load it). --restore puts the latest backup back.
 # The MCP server is the one built into Service Studio for both, so the port and the
 # MCP registration stay as they are.
+# The fork also installs a companion skill, tidy-action-flow, next to it. The official
+# skill has no such folder, so it is simply replaced on install and removed on --restore.
 #
 # Usage:
 #   bash scripts/install-fork.sh                   # clone the fork's main branch
@@ -20,6 +22,7 @@ set -euo pipefail
 
 REPO_URL="https://github.com/keisuke-ota-adc/outsystems11-mcp.git"
 SKILL_NAME="servicestudio-mcp-oml"
+COMPANION_SKILLS="tidy-action-flow"
 MARKER=".fork-version"
 SKILLS_DIR="${SKILLS_DIR:-$HOME/.claude/skills}"
 SOURCE_DIR=""
@@ -67,6 +70,9 @@ fi
 if [ "$MODE" = "restore" ]; then
   kind="$(installed_kind)"
   if [ "$kind" = "other" ]; then echo "The installed skill is not the fork. Nothing to restore."; exit 0; fi
+  for c in $COMPANION_SKILLS; do
+    if [ -d "$SKILLS_DIR/$c" ]; then rm -rf "$SKILLS_DIR/$c"; echo "Removed the companion skill $c."; fi
+  done
   latest="$(latest_backup)"
   if [ -z "$latest" ]; then
     if [ "$kind" = "fork" ]; then rm -rf "$TARGET"; echo "Removed the fork from $TARGET."; fi
@@ -110,6 +116,13 @@ case "$(installed_kind)" in
   fork) rm -rf "$TARGET" ;;
 esac
 cp -R "$REPO_DIR/$SKILL_NAME" "$TARGET"
+for c in $COMPANION_SKILLS; do
+  if [ -d "$REPO_DIR/$c" ]; then
+    rm -rf "$SKILLS_DIR/$c"
+    cp -R "$REPO_DIR/$c" "$SKILLS_DIR/$c"
+    echo "Installed the companion skill $c to $SKILLS_DIR/$c."
+  fi
+done
 
 commit="$(git -C "$REPO_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 branch_name="$(git -C "$REPO_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"

@@ -10,6 +10,9 @@
     skills directory, so Claude Code doesn't load it) before installing the fork.
     -Restore removes the fork and puts the latest backup back.
 
+    The fork also installs a companion skill, tidy-action-flow, next to it. The official
+    skill has no such folder, so it is simply replaced on install and removed on -Restore.
+
     The MCP server is not part of the skill: both use the one built into Service Studio,
     so the port and the MCP registration stay as they are.
 
@@ -47,6 +50,7 @@ $ErrorActionPreference = "Stop"
 
 $RepoUrl = "https://github.com/keisuke-ota-adc/outsystems11-mcp.git"
 $SkillName = "servicestudio-mcp-oml"
+$CompanionSkills = @("tidy-action-flow")
 $MarkerName = ".fork-version"
 $Target = Join-Path $SkillsDir $SkillName
 $BackupRoot = Join-Path (Split-Path $SkillsDir -Parent) "skill-backups\$SkillName"
@@ -75,8 +79,16 @@ function Show-Status {
 
 if ($Status) { Show-Status; return }
 
+function Remove-Companions {
+    foreach ($c in $CompanionSkills) {
+        $p = Join-Path $SkillsDir $c
+        if (Test-Path $p) { Remove-Item -Recurse -Force $p; Write-Host "Removed the companion skill $c." }
+    }
+}
+
 if ($Restore) {
     $kind = Get-InstalledKind
+    if ($kind -ne "other") { Remove-Companions }
     if ($kind -eq "other") {
         Write-Host "The installed skill is not the fork. Nothing to restore."
         return
@@ -124,6 +136,14 @@ try {
         "fork" { Remove-Item -Recurse -Force $Target }
     }
     Copy-Item -Recurse -Force $SourceSkillPath $Target
+    foreach ($c in $CompanionSkills) {
+        $from = Join-Path $RepoDir $c
+        if (-not (Test-Path $from)) { continue }
+        $to = Join-Path $SkillsDir $c
+        if (Test-Path $to) { Remove-Item -Recurse -Force $to }
+        Copy-Item -Recurse -Force $from $to
+        Write-Host "Installed the companion skill $c to $to."
+    }
 
     $commit = (git -C $RepoDir rev-parse --short HEAD 2>$null)
     $branchName = (git -C $RepoDir rev-parse --abbrev-ref HEAD 2>$null)

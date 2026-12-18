@@ -2,9 +2,10 @@
 """Render the PROBE output of examples/TidyActionFlow.cs as a before/after HTML page.
 
 Usage:
-    python scripts/render-tidy-preview.py out.html probe1.txt [probe2.txt ...]
+    python render_preview.py out.html probe1.txt [probe2.txt ...]
 
-Each probe file holds the text after "PROBE:" (the ACTION, M, N and E lines, plus the
+Each probe file holds the text after "PROBE:" for one action or several (each starting at its
+ACTION line): the ACTION, M, N and E lines, plus the
 optional C, S, D, R and L lines: nodes moved, spacing, the branch each If sends down,
 the reason each moved node moved, and suggested If labels).
 The drawing places each node at its Model API position and joins connectors with
@@ -25,11 +26,25 @@ COLORS = {
 }
 
 
-def parse(path):
-    action, metrics, nodes, edges = "", {}, {}, []
-    extra = {"C": None, "S": None, "D": [], "R": [], "L": []}
+def split_actions(path):
+    """One probe file may hold several actions; each starts at its ACTION line."""
+    blocks, cur = [], []
     with open(path, encoding="utf-8") as f:
         for line in f:
+            if line.startswith("ACTION|") and cur:
+                blocks.append(cur)
+                cur = []
+            cur.append(line)
+    if cur:
+        blocks.append(cur)
+    return blocks
+
+
+def parse(lines):
+    action, metrics, nodes, edges = "", {}, {}, []
+    extra = {"C": None, "S": None, "D": [], "R": [], "L": []}
+    if True:
+        for line in lines:
             p = line.rstrip("\n").split("|")
             if p[0] == "ACTION":
                 action = p[1] + "  (" + p[2] + ")"
@@ -126,8 +141,10 @@ def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     parts = []
-    for path in sys.argv[2:]:
-        action, m, nodes, edges, extra = parse(path)
+    for block in (b for path in sys.argv[2:] for b in split_actions(path)):
+        action, m, nodes, edges, extra = parse(block)
+        if "before" not in m or not nodes:
+            continue
         parts.append(f'<section><h2>{html.escape(action)}</h2><div class="row">'
                      + panel("整える前", m["before"], nodes, edges, "b")
                      + panel("整えた後（プレビュー）", m["after"], nodes, edges, "a")

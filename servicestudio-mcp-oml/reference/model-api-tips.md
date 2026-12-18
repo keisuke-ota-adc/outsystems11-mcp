@@ -179,7 +179,7 @@ flows (`ArrangeAllNodes()` belongs to `IUIFlow`, the screen flow), and connector
    which branch each If sends down and why (`D|`), why each moved node moved (`R|`), how many nodes
    move (`C|`), the spacing used (`S|`), and a label for each If that has none (`L|`).
 2. **Show the user.** Save the text after `PROBE:` to a file and draw it with
-   `python scripts/render-tidy-preview.py out.html probe.txt` (in the fork's repository). The page
+   `python render_preview.py out.html probe.txt`, in the fork's `tidy-action-flow` skill. The page
    lists the reasons under the before/after drawings.
 3. **Apply** only after the user agrees: same lambda with `apply = true`, then `omlMerge`. It refuses
    and moves nothing if the result has an overlap or an upward edge, or more crossings or lines

@@ -796,7 +796,9 @@ above Start), and earlier releases kept none of it. Full mechanics: [`reference/
 [`examples/TidyActionFlow.cs`](examples/TidyActionFlow.cs) (`apply = false`), show the user the
 before/after with the reasons it gives, and apply only after they agree. Never tidy a flow
 unasked: it replaces the developer's layout (`light = true` only fixes what overlaps or points up).
-Set the If labels it suggests (`setIfLabels`) only after the user agrees to them too. Steps and rules: [`reference/model-api-tips.md`](reference/model-api-tips.md)
+Set the If labels it suggests (`setIfLabels`) only after the user agrees to them too. If the fork's
+`tidy-action-flow` skill is installed next to this one, follow it: it builds the lambda for you and
+can survey a whole screen. Steps and rules: [`reference/model-api-tips.md`](reference/model-api-tips.md)
 § "Tidying an existing flow on request".
 
 **Skip the auto-merge only when:**

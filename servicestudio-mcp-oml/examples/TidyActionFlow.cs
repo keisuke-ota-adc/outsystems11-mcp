@@ -393,9 +393,9 @@ eSpace => {
     // 2026-12-08). 11.55.101.65529 saves after the lambda instead (verified 2026-12-18).
     if (apply) {
         var bm = before.Split('|');
-        if (am[2] != "0" || am[3] != "0") throw new Exception("TIDY refused, nothing moved: " + after);
+        if (am[2] != "0" || am[3] != "0") throw new Exception("TIDY refused (" + actionPath + "), nothing moved: " + after);
         if (int.Parse(am[4]) > int.Parse(bm[4]) || int.Parse(am[5]) > int.Parse(bm[5]))
-            throw new Exception("TIDY refused, more crossings or lines through nodes than before, nothing moved: " + before + " -> " + after);
+            throw new Exception("TIDY refused (" + actionPath + "), more crossings or lines through nodes than before, nothing moved: " + before + " -> " + after);
         foreach (var n in nodes) { n.HorizontalPosition = ax[n]; n.VerticalPosition = ay[n]; }
         if (setIfLabels) foreach (var kv in labels) kv.Key.Label = kv.Value;
     } else {

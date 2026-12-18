@@ -24,7 +24,7 @@ Note the distinction: working **on** this repo means editing the skill content. 
 
 This checkout is a fork. Read [FORK-DEVELOPMENT.md](./FORK-DEVELOPMENT.md) before changing anything: it holds the branch rules, how to verify a change live, what is already known, and the improvement backlog.
 
-- `main` = upstream `main` + this fork's fixes + fork-only files (the `install-fork` scripts, the Japanese section at the top of README, the "Fork note" in SKILL.md, FORK-DEVELOPMENT.md, this section). The fork installer pulls `main`.
+- `main` = upstream `main` + this fork's fixes + fork-only files (the `install-fork` scripts, the `tidy-action-flow/` companion skill, the Japanese section at the top of README, the "Fork note" in SKILL.md, FORK-DEVELOPMENT.md, this section). The fork installer pulls `main`.
 - `fix/*` branches start from upstream `main` and carry fixes only, no fork-only files, so they can become upstream PRs. `feat/*` branches are prototypes.
 - Remotes: `origin` is the fork, `upstream` is OutSystems/outsystems11-mcp.
 - Verify every claim live in Service Studio (a throw-probe saves nothing) and record "verified <date>" with the Service Studio version, as upstream does.

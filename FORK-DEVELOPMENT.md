@@ -13,6 +13,7 @@
 フォーク専用のファイルは次のとおりです。本家に出す `fix/*` のブランチにはこれらを入れません。
 
 - `scripts/install-fork.ps1`、`scripts/install-fork.sh`
+- 整列の機能のスキル `tidy-action-flow/`（フォーク用のインストーラーが本家のスキルと一緒に入れる）
 - README の冒頭の「このフォークについて」の節
 - `servicestudio-mcp-oml/SKILL.md` の「Fork note」の段落
 - このファイル（`FORK-DEVELOPMENT.md`）と、`CLAUDE.md` の末尾の「Fork」の節
