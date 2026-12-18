@@ -29,7 +29,7 @@ disagree.
 
 ## Contract check, session token and argument envelope
 
-- **Check the MCP contract first.** This skill is **written for MCP contract 3**. The first
+- **Check the MCP contract first.** This skill is **written for MCP contract 6**. The first
   line of the server's instructions says `Service Studio <version>, MCP contract <N>.` If N is
   higher, the second line says where to get the latest skill: tell the user, offer to install
   it, and install it only if they agree. If N is lower or the line is missing (contract 1),
@@ -96,13 +96,16 @@ disagree.
   fail with `OML not found: …-in.oml`; run the failed read again on its own (SKILL.md § 2).
 - The `code` arg is a **full `Action<IESpace>` lambda**: `eSpace => { … }`.
   - The parameter must be literally **`eSpace`**.
-  - **Never** call `eSpace.Save(...)` — the host appends its own save.
+  - **Never** call `eSpace.Save(...)` — Service Studio saves the result itself.
   - `code` must **end with `}`** and nothing after it (no trailing newline,
     space, or `;`).
 - **Sandbox:** `code` may only reference the Model API. `Console`, anything
   written `System.…`, and reflection (`GetProperties`, `GetMethod`, `Invoke`, …)
   are rejected before compile with a tool error. Unqualified BCL basics
   (`Exception`, `List<T>`, LINQ, `string.Join`, `GetType().Name`) are fine.
+  The sidecar then rejects C# outside a small subset (SKILL.md § 1.1): `for` / `while` / `do`
+  loops (use `foreach`), `try`/`catch`, local functions, lambdas stored in a variable, and static
+  calls such as `string.Format` (use interpolation).
 - **Probe by throwing, not printing:** build a string and end the lambda with
   `throw new Exception("PROBE:" + s);`. The text comes back in
   `exceptionMessage`; nothing is saved, the pointer does not move, and
@@ -134,13 +137,17 @@ disagree.
   names are silently renamed, e.g. `GetOrder` → `GetOrder2`), and scan
   `validationMessages` for any entry whose `type` is `"Error"` (values are
   capitalised — compare case-insensitively) to catch *saved-but-invalid*.
-  Runtime errors surface in `exceptionMessage`; code that does not compile never
+  Runtime errors surface in `exceptionMessage`, with `exceptionStackTrace` on
+  current releases; code that does not compile never
   runs and comes back as an MCP tool error (`Script compilation failed` +
-  `compilationErrors:` lines), not as a result; success is a non-empty
+  `compilationErrors:` lines, or `Script validation failed` + `restrictionErrors:`
+  lines), not as a result; success is a non-empty
   `mutatedOmlPath`.
 - **Empty everything = runner process-crash.** If `exceptionMessage` is empty,
-  `validationMessages` is `[]`, **and** `mutatedOmlPath` is `""`, an unsupported
-  API member killed the sidecar. Recover by **bisecting**: probe with
+  `validationMessages` is `[]`, `mutatedOmlPath` is `""`, **and** there is no
+  `exceptionStackTrace`, an unsupported API member killed the sidecar. (A trace
+  with an empty message is a throw: read the trace. Earlier releases send no
+  trace, so there the two look alike.) Recover by **bisecting**: probe with
   `eSpace => { throw new Exception("PROBE:ok"); }` (`PROBE:ok` coming back proves
   the session is healthy), then re-issue with one risky member per call. Known
   crash members: `servicestudio-mcp-oml/reference/reactive-widget-api.md`.

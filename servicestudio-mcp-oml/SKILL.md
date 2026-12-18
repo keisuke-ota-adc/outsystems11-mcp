@@ -17,7 +17,7 @@ description: >-
   module through Service Studio MCP, including who created or last changed a
   screen, block, action or entity and when ("changed by", "modified by",
   "last edited", "who touched"). Not for runtime OutSystems platform debugging:
-  design-time only. This skill is written for MCP contract 3.
+  design-time only. This skill is written for MCP contract 6.
 ---
 
 # OutSystems Model API for `applyModelApiCode`
@@ -99,14 +99,14 @@ differs from ODC's published examples in one important way (see § 1).
 
 ## 0. Contract check, session token and argument envelope
 
-**This skill is written for MCP contract 3.** The first line of the server's instructions names the
-server's contract: `Service Studio <version>, MCP contract <N>.` Compare it with 3:
+**This skill is written for MCP contract 6.** The first line of the server's instructions names the
+server's contract: `Service Studio <version>, MCP contract <N>.` Compare it with 6:
 
-- **3:** carry on.
-- **Higher than 3:** the server is newer than this skill. The second line of its instructions says
+- **6:** carry on.
+- **Higher than 6:** the server is newer than this skill. The second line of its instructions says
   where to get the latest skill: tell the user, offer to install it, and install it only if they
   agree. The new skill only loads in a new session.
-- **Lower than 3, or no contract line** (contract 1): follow that contract's notes in
+- **Lower than 6, or no contract line** (contract 1): follow that contract's notes in
   [`reference/contracts.md`](reference/contracts.md).
 
 On any contract, where a tool's live description differs from this skill, follow the description.
@@ -172,21 +172,13 @@ Statuses, refusals, waits and errors: [`reference/module-discovery.md`](referenc
 ## 1. The full-lambda contract — read this first
 
 The `code` argument you pass to `applyModelApiCode` is a **full
-`Action<IESpace>` lambda** — `eSpace => { … }` — but **without** the
-`eSpace.Save(...)` call. The host rewrites your lambda before forwarding it to
-the bundled sidecar's `applyModelApiCode` verb: it strips the trailing `}`
-from your `code`, appends `eSpace.Save("<host-allocated-path>")`, and
-re-closes the lambda. Specifically:
+`Action<IESpace>` lambda** — `eSpace => { … }` — **without** an
+`eSpace.Save(...)` call. Service Studio saves the result itself after your
+lambda returns, to a path it allocates (earlier releases appended the save to
+your lambda instead). You can't tell which kind of release you are talking to,
+so follow the rules below on every one.
 
-```csharp
-// what the host literally builds
-<your code, minus its final '}'>
-eSpace.Save("<host-allocated-out-path>");
-}
-```
-
-So when you call the tool, pass the complete lambda **ending in `}`**, with no
-save:
+Pass the complete lambda **ending in `}`**, with no save:
 
 ```jsonc
 // GOOD — full lambda, ends in '}', no Save call.
@@ -196,39 +188,37 @@ save:
 ```
 
 ```jsonc
-// BAD — calls eSpace.Save yourself. The host appends its own Save against a
-// host-controlled path; yours is redundant, and because the host strips your
-// final '}' the wrap can end up malformed.
+// BAD — calls eSpace.Save yourself. Service Studio saves to a path it controls
+// and reads only that file, so yours is redundant (and on earlier releases it
+// could malform the wrap).
 {
   "code": "eSpace => { eSpace.CreateServerEntity(\"Customer\", key); eSpace.Save(\"out.oml\"); }"
 }
 ```
 
 ```jsonc
-// BAD — body-only statements, no 'eSpace => { ... }' wrapper. The host strips
-// your last character and appends 'eSpace.Save(...);}', producing a dangling
-// '}' with no lambda head → the compiler rejects it. (This was the OLD contract;
-// it is now inverted.)
+// BAD — body-only statements, no 'eSpace => { ... }' wrapper. Rejected with an
+// INVALID_ARGUMENT error before anything compiles (the first release instead
+// appended the save and failed to compile). This was the OLD contract; it is
+// now inverted.
 {
   "code": "eSpace.CreateServerEntity(\"Customer\", key);"
 }
 ```
 
-Four rules follow directly from how the host rewrites your code:
+Four rules, each one needed by at least one release:
 
-1. **Pass a full `eSpace => { ... }` lambda.** The host no longer wraps a bare
-   body — it only injects the save and re-closes. A body-only snippet leaves a
-   dangling `}` and fails to compile.
-2. **Use the literal identifier `eSpace`** for the parameter. The injected
-   `eSpace.Save(...)` is hardcoded to that name — `m`, `app`, `model`, or
-   anything else fails with `CS0103: The name 'X' does not exist in the current context`.
-3. **Your `code` must end with `}` and nothing after it** — no trailing
-   newline, whitespace, or semicolon. The host removes the **last character**
-   assuming it is the closing brace; a stray character there corrupts the wrap.
-4. **Do NOT call `eSpace.Save(...)`.** The host appends one against a path it
-   controls. The agent never names the output path.
+1. **Pass a full `eSpace => { ... }` lambda.** A bare body is rejected.
+2. **Name the parameter `eSpace`.** Earlier releases appended `eSpace.Save(...)`
+   inside your lambda, so `m`, `app`, `model` or any other name failed with
+   `CS0103: The name 'eSpace' does not exist in the current context`.
+3. **End `code` with the closing `}` and nothing after it** — no trailing
+   newline, whitespace or semicolon. The first release removed the **last
+   character** assuming it was the brace, so anything after it corrupted the wrap.
+4. **Do NOT call `eSpace.Save(...)`.** Service Studio owns the output path; the
+   agent never names it.
 
-Full discussion of the wrap mechanics + the silent-no-op trap:
+Full discussion, including the silent-no-op trap:
 [`reference/lambda-contract.md`](reference/lambda-contract.md).
 
 ## 1.1 The code sandbox
@@ -241,7 +231,8 @@ outside the OutSystems Model API with a tool error:
   (`GetProperties`, `GetProperty`, `GetMethod`, `Invoke`, …) — nor file, process, environment,
   registry, interop or network access. → `'code' must only reference the
   OutSystems Model API … (found 'X')`. Unqualified basics still work: `List<T>`,
-  `Exception`, `string.Join`, LINQ, `Action<…>`, `obj.GetType().Name`.
+  `Dictionary<K, V>`, `HashSet<T>`, tuples, `Exception`, `string.Join`, LINQ,
+  `obj.GetType().Name`.
 - **`imports`** may only contain `OutSystems.Model` or its sub-namespaces →
   otherwise `Import 'X' is not allowed`. Write other types fully qualified in the
   code instead — `ServiceStudio.Plugin.NRWidgets.IInput` and
@@ -249,6 +240,26 @@ outside the OutSystems Model API with a tool error:
 - Service Studio's internal `ServiceStudio.Model.*` types are not available.
 - The pre-parser rejects C# 12 **collection expressions** (`[a, b]`) with
   `'code' is not valid C#: Invalid expression term '['` — write `new[] { a, b }`.
+
+**Then the sidecar checks the code again, statement by statement**, before it
+compiles. It allows a small subset of C#, so write plain, flat code. A violation
+comes back as the `OML_TOOL_CODE_REJECTED` tool error (§ 3), with one line per
+violation: `restrictionErrors: (line,col) error: <rule>`. Verified against the
+sidecar on 2026-12-09:
+
+| Rejected | Use instead |
+|---|---|
+| `for`, `while` and `do` loops (`for loops are not allowed.`) | `foreach`, the only loop. When the number of steps isn't known up front, iterate over a list sized to the worst case and `break` when done ([`examples/LayoutActionFlow.cs`](examples/LayoutActionFlow.cs)) |
+| Local functions, and lambdas anywhere but as a method argument: `Action<…>` / `Func<…>` variables, recursion through them | Inline the helper's expression. Precompute what you'd look up into a `Dictionary`. Replace recursion with a `List` used as a stack inside a `foreach` |
+| `try`/`catch`, `using`, `lock`, `goto` | Let the exception surface in `exceptionMessage`. Check with `if` before acting |
+| Static calls outside a short allow-list: `string.Format`, `string.Concat`, `int.Parse`, `Guid.NewGuid`, `object.ReferenceEquals`, `Enumerable.Range`, `nameof(…)` | String interpolation or `+`, `==` to compare model objects. `string.Join`, `string.IsNullOrEmpty` and `Math.Max` are allowed |
+| On a `Type`, any member but `Name` and `FullName` (`GetInterfaces`, `GetProperties`, …) | `obj.GetType().Name`, `is` / `as` checks, and the interfaces in [`docs/`](docs/) |
+| On `Services.ModelServices`, any member but `ParseKey` and `ParseGlobalKey` (`CreateGlobalKey`, …) | `ParseGlobalKey("<module key>*<element key>")` |
+| Anonymous types (`new { A = 1 }`) and sized arrays (`new int[3]`) | Tuples, `new[] { … }` or a `List<T>` |
+
+Service Studio releases older than MCP contract 6 don't run this second check:
+[`reference/contracts.md`](reference/contracts.md). Code that passes it works on
+those too.
 
 **To see values, throw them.** There is no `Console` output any more. Build a
 string and end the lambda with `throw new Exception("PROBE:" + s);` — the text
@@ -268,9 +279,8 @@ cut the string at the first `" ["`. With this you can rewrite existing expressio
 in place: read the text, transform it, then call `SetValue`, `SetArgumentValue` or
 `SetVisible`. Run a probe that prints a few values first, because the suffix
 differs by property (`[ValueExpression[…]]`, `[Visible[…]]`).
-`obj.GetType().GetInterfaces()` also passes the sandbox. Use it to find which
-interfaces a widget actually implements when a cast or member fails to compile.
-It is the only reflection call that passes — `GetProperties` is still rejected.
+To find which interface a widget implements when a cast or member fails to
+compile, print `obj.GetType().Name` and test candidates with `is`.
 To list a type's settable members, read its interface in [`docs/`](docs/)
 (e.g. `IInput` in `docs/ServiceStudio.Plugin.NRWidgets.Generated.cs`).
 
@@ -486,10 +496,12 @@ What the host does behind that call:
 1. Takes the edit session's working copy (§ 2.1) as input: the module as of
    `startOmlEditSession`, plus your earlier clean applies.
 2. Allocates `<runId>-out.oml` as the save destination.
-3. Rewrites your lambda — strips the trailing `}`, appends
-   `eSpace.Save("<runId>-out.oml")`, re-closes — and forwards it (plus merged
-   `imports` and the input path) to the sidecar's `applyModelApiCode` verb over
-   stdio JSON-RPC.
+3. Forwards your lambda unchanged (plus merged `imports`, the input path and
+   the save path) to the sidecar's `applyModelApiCode` verb over stdio
+   JSON-RPC. The sidecar runs it, auto-arranges the action flows it changed,
+   then saves to `<runId>-out.oml`. (Earlier releases appended
+   `eSpace.Save("<runId>-out.oml")` to your lambda instead, so the save ran
+   before the arrange and none of the arrange was kept.)
 4. If the out file was written and no exception was reported, makes the out
    file the new working copy (the session pointer), so the next read and the
    next apply see your change.
@@ -499,8 +511,9 @@ Response (returned directly as the tool result):
 ```jsonc
 {
   "exceptionMessage":   "",  // string — runtime error text; non-empty means the code compiled and ran but threw, so nothing was saved
+  "exceptionStackTrace": "…", // string — only when the code threw, even with an empty message: up to 20 lines of stack trace. Absent on a clean run, and earlier releases never send it
   "stdoutOutput":       "",  // string — captured stdout (your code cannot write to it: Console is sandboxed out, § 1.1)
-  "stderrOutput":       "",  // string — captured stderr (host log lines, e.g. "Action Flow auto arrange completed")
+  "stderrOutput":       "",  // string — captured stderr (host log lines, e.g. "Action Flow auto arrange completed" when a flow changed)
   "validationMessages": [],  // ValidationMessage[] — TrueChange errors/warnings against the resulting model; non-empty does NOT mean the save failed
   "mutatedOmlPath":     ""   // string — path to the saved OML on a clean run; "" when nothing was saved. Hand it to omlMerge (§ 3.1).
 }
@@ -541,6 +554,10 @@ Each `validationMessages` entry is an object, not a line of text:
 > Long diagnostic sets are truncated at 4000 characters with a trailing note
 > giving the total count. Saved-but-invalid models surface as a clean result
 > whose `validationMessages` contains a `type: "Error"` entry.
+>
+> A client may show only the message: Claude Code shows `An error occurred invoking
+> 'applyModelApiCode': <message>`, without the code names used in this file. Tell errors
+> apart by the message text.
 
 > **`OML_TOOL_HOST_FAILURE` (`[Error -32099] Oml Tool cannot be used outside
 > OutSystems Service Studio.`) is NOT a code problem — do not retry or rewrite
@@ -552,25 +569,31 @@ Each `validationMessages` entry is an object, not a line of text:
 | Outcome | Channel | `exceptionMessage` | `validationMessages` | `mutatedOmlPath` | Session pointer |
 |---|---|---|---|---|---|
 | Clean run | result | empty | `[]` (or warnings only) | path | advances |
-| Runtime exception failure | result (or an MCP tool error) | populated | — | `""` | unchanged |
+| Runtime exception failure | result (or an MCP tool error) | populated, plus `exceptionStackTrace`; a throw with an empty message leaves only the trace | — | `""` | unchanged |
 | **Compile error failure** (malformed C#) | **MCP tool error** — no result at all | — | — | — | unchanged |
-| **Sandbox rejection** (`Console`, `System.…`, reflection, or a non-`OutSystems.Model` import — § 1.1) | **MCP tool error** — no result at all | — | — | — | unchanged |
+| **Sandbox rejection** (`Console`, `System.…`, reflection, a non-`OutSystems.Model` import, or C# outside the sidecar's subset such as a `while` loop or a local function — § 1.1) | **MCP tool error** — no result at all | — | — | — | unchanged |
 | **Throw-probe** (deliberate `throw new Exception("PROBE:…")`, § 1.1) | result | your probe text | in-memory model's messages | `""` | unchanged |
 | **Silent no-op** (lambda compiles + saves but never touches `eSpace` — e.g. `eSpace => { var n = eSpace.Name; }`) | result | empty | `[]` | path | advances — but to an **unmodified** OML |
 | **Saved but invalid** (clean compile + save, but the model has a TrueChange error) | result | empty | has a `type: "Error"` entry | path | advances — but to an **invalid** OML |
-| **Runner process-crash** (an unsupported API member kills the sidecar mid-run) | result | **empty** | `[]` | `""` | unchanged |
+| **Runner process-crash** (an unsupported API member kills the sidecar mid-run) | result | **empty**, and no `exceptionStackTrace` | `[]` | `""` | unchanged |
 
 > **⚠️ The process-crash row wastes the most time.** An unsupported API member
 > kills the sidecar mid-run, giving **empty everything**, so a throw-probe at
 > the end never reports. Some clients surface it instead as a process-exit
 > error ("exited with code 2", no stdout); treat that the same way. Unlike a runtime
-> failure (which populates `exceptionMessage`) or a compile failure (which
+> failure (which populates `exceptionMessage`, and `exceptionStackTrace` on current
+> releases) or a compile failure (which
 > never reaches the result channel at all), a crash is silent on
 > every channel; it is **not** "no module open." Recovery: bisect, don't
 > re-read your code — `eSpace => { throw new Exception("PROBE:ok"); }` coming
 > back with `PROBE:ok` proves the session is
 > healthy, then re-issue with one risky member per call until it dies. Full
 > treatment + known crash members: [`reference/lambda-contract.md`](reference/lambda-contract.md).
+>
+> An empty `exceptionMessage` with an `exceptionStackTrace` is not a crash: the
+> code threw an exception with an empty message, and the trace shows where.
+> Earlier releases send no trace, so there that throw looks like a crash, and
+> bisecting finds the statement that throws.
 
 The **silent no-op** is the only outcome where the response looks "successful"
 but the OML wasn't actually mutated. Defend against it by always actually
@@ -642,7 +665,10 @@ Service Studio.
 resolves. Depending on the user's setting, it either opens the Compare-and-Merge
 window for them to review — which may take minutes — or accepts the changes with
 no dialog and returns right away. For a review, Studio brings the module's tab to the
-front so the window shows, so tell the user a merge is waiting for them. A merged module
+front so the window shows, so tell the user a merge is waiting for them. Claude Code
+aborts a call that sends nothing for 300 s and Studio sends no progress while the
+window is open, so a longer review loses the response although the merge still goes
+through (verified 2026-11-24; see [`reference/mcp-session-pointer.md`](reference/mcp-session-pointer.md)). A merged module
 has unsaved changes in Studio: closing it (§ 0.1) makes Studio ask the developer to save.
 
 **A merge doesn't end the edit session or reset its working copy** (§ 2.1). After
@@ -754,8 +780,15 @@ after the layout pass moves Start to (3200, 800), a node left at (3196, 800) is 
 
 A flow that is logically correct but visually tangled
 is not done; treat this as a hard precondition of the auto-merge above, not
-an optional polish step. The host's own "Action Flow auto arrange" (logged on
-stderr) does **not** position hand-wired nodes. Full mechanics: [`reference/model-api-tips.md`](reference/model-api-tips.md)
+an optional polish step. The auto-arrange Service Studio runs before it saves
+(`Action Flow auto arrange completed` on stderr) only clears collisions: it
+moves a new node that overlaps or crowds another straight down, pushes the
+existing nodes below it down together, keeping their spacing, until the first
+is 1300 below the new node, and shifts a flow off the canvas edge. The node it
+landed on and everything above it stay put, and the merge window lists the
+pushed nodes as changed. It doesn't lay out branches, so
+a fully stacked flow comes out as one column, not in flow order (End can land
+above Start), and earlier releases kept none of it. Full mechanics: [`reference/model-api-tips.md`](reference/model-api-tips.md)
 § "Manipulating Nodes in Logic Flows"; a ready typed layout lambda:
 [`examples/LayoutActionFlow.cs`](examples/LayoutActionFlow.cs).
 
@@ -884,7 +917,7 @@ O11 BPT use [`examples/AddProcessWithHumanActivity.cs`](examples/AddProcessWithH
 
 | Topic | File |
 |---|---|
-| Full-lambda contract, host wrap mechanics, CS0103 / silent-no-op trap | [`reference/lambda-contract.md`](reference/lambda-contract.md) |
+| Full-lambda contract, what the host does with `code`, earlier-release CS0103 trap, silent no-op | [`reference/lambda-contract.md`](reference/lambda-contract.md) |
 | Naming gotchas (eSpace vs Module, IMobile* vs UI, Signature types) | [`reference/model-api-tips.md`](reference/model-api-tips.md) |
 | Model API namespace catalogue | [`reference/model-api-summary.md`](reference/model-api-summary.md) |
 | MCP tool surface (`applyModelApiCode`, the `get*` read tools, `runQuery`, `listOpenModules`, `getValidationMessages`, host-only `omlReset` + `omlMerge`) | [`reference/verb-reference.md`](reference/verb-reference.md) |
@@ -1052,6 +1085,9 @@ Quick checklist (each already covered in detail above):
 - Using `Console.WriteLine`, `System.…`-qualified names or reflection, or
   passing a non-`OutSystems.Model` namespace in `imports` — rejected before
   compile; throw a `PROBE:` exception to see values (§ 1.1).
+- Using a `for` / `while` loop, `try`/`catch`, a local function, a lambda stored in
+  a variable or a static call such as `string.Format` — the sidecar rejects them
+  before compile (§ 1.1). `foreach`, LINQ and interpolation cover the same ground.
 - Assuming the name you asked for is the name you got — a taken name
   (including an entity-action name like `GetOrder` once entity `Order` has an
   identifier) is silently suffixed (`GetOrder2`), and attribute names are cut
@@ -1114,15 +1150,13 @@ Quick checklist (each already covered in detail above):
 - **CS1503 `cannot convert from 'IForm' to 'IContainer'`.** Reactive widget parents
   share no common interface. `IForm`, `IContainer`, `IPlaceholderContentWidget`,
   `IList` and the rest each declare their own `CreateWidget<T>`, and an `IForm` is
-  not an `IContainer`. To reuse an `IContainer` helper for form fields, create a
-  container inside the form first (`form.CreateWidget<ServiceStudio.Plugin.NRWidgets.IContainer>()`)
-  and pass that.
-- **CS1593 / CS7036 on your own `Action<A, B>` helper.** The lambda's parameter count,
-  and every call to it, must match the type arguments exactly, because `Action<…>` has
-  no optional parameters. For helpers, prefer a typed local function
-  (`void AddField(ServiceStudio.Plugin.NRWidgets.IContainer c, string label) { … }`).
-  Local functions pass the sandbox (verified 2026-10-17), give clearer errors, and
-  support optional parameters.
+  not an `IContainer`. To lay out form fields as you would in a container, create a
+  container inside the form (`form.CreateWidget<ServiceStudio.Plugin.NRWidgets.IContainer>()`)
+  and create the fields in it with the `foreach` below.
+- **Writing a helper as a local function or an `Action<…>` variable.** The sandbox
+  rejects both (§ 1.1). To add several similar fields, put their data in a list of
+  tuples and create each one in a `foreach`
+  (`foreach (var f in new[] { ("Name", "Text"), ("Email", "Email") }) { … }`).
 - Setting `Description` on an `IUserException`. It has only `Name` plus the audit
   fields (`CreatedBy`, `LastModifiedBy`, `LastModifiedDate`, `LastMergedBy`,
   `LastMergedDate`), so this fails with CS1061 (verified 2026-10-17). Service Studio's
