@@ -4,7 +4,9 @@
 Usage:
     python scripts/render-tidy-preview.py out.html probe1.txt [probe2.txt ...]
 
-Each probe file holds the text after "PROBE:" (the ACTION, M, N and E lines).
+Each probe file holds the text after "PROBE:" (the ACTION, M, N and E lines, plus the
+optional C, S, D, R and L lines: nodes moved, spacing, the branch each If sends down,
+the reason each moved node moved, and suggested If labels).
 The drawing places each node at its Model API position and joins connectors with
 straight lines. Studio draws nodes and connectors its own way, so read it as a
 check of placement (overlaps, direction, branches), not as a screenshot.
@@ -25,6 +27,7 @@ COLORS = {
 
 def parse(path):
     action, metrics, nodes, edges = "", {}, {}, []
+    extra = {"C": None, "S": None, "D": [], "R": [], "L": []}
     with open(path, encoding="utf-8") as f:
         for line in f:
             p = line.rstrip("\n").split("|")
@@ -38,7 +41,32 @@ def parse(path):
                 nodes[p[1]] = dict(type=p[2], label=label, b=(int(p[4]), int(p[5])), a=(int(p[6]), int(p[7])))
             elif p[0] == "E":
                 edges.append((p[1], p[2], p[3]))
-    return action, metrics, nodes, edges
+            elif p[0] in ("C", "S"):
+                extra[p[0]] = p[1:]
+            elif p[0] in ("D", "R", "L"):
+                extra[p[0]].append((p[1], "|".join(p[2:])))
+    return action, metrics, nodes, edges, extra
+
+
+def reasons(nodes, extra):
+    """The judgement behind the preview: spacing, If directions, moved nodes, label suggestions."""
+    def name(i):
+        return html.escape(nodes[i]["label"] if i in nodes else i)
+    out = []
+    if extra["C"]:
+        out.append(f'<p>動かすノード：{extra["C"][0]} / {extra["C"][1]}</p>')
+    if extra["S"]:
+        out.append(f'<p>列の幅 {extra["S"][0]}、行の高さ {extra["S"][1]}（{html.escape(extra["S"][2])}）</p>')
+    if extra["D"]:
+        out.append("<h3>If ごとの判断</h3><ul>" + "".join(
+            f"<li>{name(i)}：{html.escape(w.split('|')[0])}（{html.escape('|'.join(w.split('|')[1:]))}）</li>" for i, w in extra["D"]) + "</ul>")
+    if extra["R"]:
+        out.append("<h3>動かしたノードと理由</h3><ul>" + "".join(
+            f"<li>{name(i)}：{html.escape(w)}</li>" for i, w in extra["R"]) + "</ul>")
+    if extra["L"]:
+        out.append("<h3>Label の提案（同意したときだけ設定）</h3><ul>" + "".join(
+            f"<li>{name(i)} → {html.escape(w)}</li>" for i, w in extra["L"]) + "</ul>")
+    return '<div class="why">' + "".join(out) + "</div>" if out else ""
 
 
 def panel(title, m, nodes, edges, key):
@@ -99,17 +127,17 @@ def main():
         sys.exit(__doc__)
     parts = []
     for path in sys.argv[2:]:
-        action, m, nodes, edges = parse(path)
+        action, m, nodes, edges, extra = parse(path)
         parts.append(f'<section><h2>{html.escape(action)}</h2><div class="row">'
                      + panel("整える前", m["before"], nodes, edges, "b")
                      + panel("整えた後（プレビュー）", m["after"], nodes, edges, "a")
-                     + "</div></section>")
+                     + "</div>" + reasons(nodes, extra) + "</section>")
     page = ('<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>Tidy preview</title><style>'
             'body{font-family:system-ui,sans-serif;margin:24px;color:#222}'
             '.row{display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap}'
             'figure{margin:0;border:1px solid #ddd;border-radius:8px;padding:12px;background:#fafafa}'
             'figcaption{font-size:13px;margin-bottom:8px}h2{font-size:16px;margin-top:32px}'
-            '.note{font-size:12px;color:#666}</style></head><body>'
+            '.note{font-size:12px;color:#666}.why{font-size:13px;margin-top:12px}.why h3{font-size:14px;margin:12px 0 4px}</style></head><body>'
             '<h1 style="font-size:18px">フローの整列のプレビュー</h1>'
             '<p class="note">ノードは Model API の座標に置き、つながりは直線で結んでいます。Service Studio の実際の描き方とは異なります。'
             '赤い丸の数字は、同じ位置に重なっているノードの数です。T は If の True、F は False の線です。</p>'

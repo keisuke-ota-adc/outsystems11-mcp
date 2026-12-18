@@ -175,22 +175,52 @@ flows (`ArrangeAllNodes()` belongs to `IUIFlow`, the screen flow), and connector
 
 1. **Preview.** Set `actionPath` and run it with `apply = false`. It saves nothing and throws
    `PROBE:` with each node's position before and after, plus four counts per layout: overlapping
-   nodes, upward forward edges, line crossings and lines running through a node.
+   nodes, upward forward edges, line crossings and lines running through a node. It also says why:
+   which branch each If sends down and why (`D|`), why each moved node moved (`R|`), how many nodes
+   move (`C|`), the spacing used (`S|`), and a label for each If that has none (`L|`).
 2. **Show the user.** Save the text after `PROBE:` to a file and draw it with
-   `python scripts/render-tidy-preview.py out.html probe.txt` (in the fork's repository).
+   `python scripts/render-tidy-preview.py out.html probe.txt` (in the fork's repository). The page
+   lists the reasons under the before/after drawings.
 3. **Apply** only after the user agrees: same lambda with `apply = true`, then `omlMerge`. It refuses
    and moves nothing if the result has an overlap or an upward edge, or more crossings or lines
    through nodes than before.
 
-Rules on top of the layout pass: Start keeps its position; an If's side branch stays on the If's row,
-as in OutSystems' own templates (`trueDown = false` sends True to the side instead); an If whose
-branch skips straight to where the other branch merges back sends the skip down and the branch with
-nodes to the side, so the skip line doesn't run through those nodes; otherwise, a branch that ends
-abnormally (every way out of it raises an exception or passes an Error message), or that ends normally
-within three nodes while the other branch goes on, takes the side and the other branch goes down,
-whether it is True or False, so the normal path reads top to bottom (the preview gives the reason per
-If in its `D|` lines; verified 2026-12-18 on 11.55.101.65529, preview only); a comment linked to a node sits
-one column left of it; if anything would land left of x = 300, the whole flow moves right.
+Settings at the top of the lambda:
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `light` | `false` | `true` keeps the developer's layout and moves only the nodes that overlap another or sit above the node before them, straight down. Use it on a flow that is mostly fine; it can't untangle a flow drawn in one column (the lines keep running through the nodes in between) |
+| `keepSpacing` | `true` | Measures the column width and row height from the flow's connected nodes (clamped to 1700–3600 and 1100–2600) and keeps them. Only a layout with no overlap and no upward line is measured; otherwise the defaults (1828 × 1371) apply |
+| `setIfLabels` | `false` | `true` also sets each suggested If label when applying. Labels change what the developer reads, not just where it sits: ask the user first |
+| `trueDown` | `true` | The direction for an If with no reason to prefer a branch |
+
+Rules on top of the layout pass:
+
+- Start keeps its position.
+- **Which branch of an If goes down.** An If whose branch skips straight to where the other branch
+  merges back sends the skip down and the branch with nodes to the side, so the skip line doesn't
+  run through those nodes. Otherwise a branch that ends abnormally (every way out of it raises an
+  exception or passes an Error message), or that ends normally within three nodes while the other
+  branch goes on, takes the side and the other branch goes down, whether it is True or False, so the
+  normal path reads top to bottom. Otherwise `trueDown`. The side branch starts on the If's row, as
+  in OutSystems' own templates.
+- **Guards.** A side branch of up to three nodes that ends on its own without branching lies on its
+  If's row, left to right, so a run of input checks doesn't push the main path aside.
+- **Main path.** The main path (Start, then the branch that goes down at each If, For Each exit and
+  Switch Otherwise) is one column and is placed first. When it ends in an End, that End sits on the
+  lowest row, so "reach the bottom" reads as "succeeded".
+- **Switch.** Conditions go one column each to the right in their order, except that conditions whose
+  branch ends abnormally move to the right end; Otherwise goes down.
+- A comment linked to a node sits one column left of it; if anything would land left of x = 300,
+  the whole flow moves right (not in light mode).
+
+Verified 2026-12-18 on Service Studio 11.55.101.65529, in a working copy (nothing merged):
+
+| Flow | Result |
+| --- | --- |
+| Test action: two guards (Error message, early End), a Switch whose first condition raises, unlabeled Ifs, three Ends | Before 0 / 8 / 0 / 42, after 0 / 0 / 0 / 0. Guards on their If's row, the raising condition moved to the right end, main path in one column with its End lowest. Applied with `setIfLabels`: the positions survived the save unchanged and the Ifs got `GetUserId() is null?` and `Not False?` |
+| The template login action (35 nodes, 5 Ifs) | Spacing measured as 2057 × 1829; 0 / 0 / 0 / 0 before and after. With `light = true`, 0 of 35 nodes move |
+| A 5-node action laid out in reverse order by the host's auto-arrange | `light = true` moves 3 nodes straight down, keeps Start and the first Assign; 0 / 1 / 0 / 5 becomes 0 / 0 / 0 / 0 |
 
 Verified 2026-12-08 on Service Studio 11.55.100.65504, preview only (nothing applied or merged):
 

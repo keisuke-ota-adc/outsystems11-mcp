@@ -794,8 +794,9 @@ above Start), and earlier releases kept none of it. Full mechanics: [`reference/
 
 **When the user asks to tidy an existing action's flow** (prototype), preview it with
 [`examples/TidyActionFlow.cs`](examples/TidyActionFlow.cs) (`apply = false`), show the user the
-before/after, and apply only after they agree. Never tidy a flow unasked: it replaces the
-developer's layout. Steps and rules: [`reference/model-api-tips.md`](reference/model-api-tips.md)
+before/after with the reasons it gives, and apply only after they agree. Never tidy a flow
+unasked: it replaces the developer's layout (`light = true` only fixes what overlaps or points up).
+Set the If labels it suggests (`setIfLabels`) only after the user agrees to them too. Steps and rules: [`reference/model-api-tips.md`](reference/model-api-tips.md)
 § "Tidying an existing flow on request".
 
 **Skip the auto-merge only when:**
