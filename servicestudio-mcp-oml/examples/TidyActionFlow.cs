@@ -1,15 +1,16 @@
 // Tidy an existing action flow on request: re-place every node by fixed rules so the normal path reads top to bottom, keep comments next to the node they annotated, and refuse to move anything unless the result has no overlapping nodes and no forward edge pointing upward. Preview first (apply = false): nothing is saved, and the PROBE output lists each node's position before and after, with the reason each moved node moved.
 // Context: run it only when the user asks to tidy a named action, because it replaces the developer's layout (light = true keeps it and only fixes what overlaps or points up). Typed Model API only. Rules:
-//   - Start stays where it is.
+//   - Start stays where it is, unless the layout overlaps or points up: then the flow starts at the top (y = 800).
+//   - Layout: the flow is split into single-entry single-exit regions (the two sides of an If up to the point where they merge, the conditions of a Switch, the body of a For Each). Each region is laid out on its own and placed beside the others as far left as its cells allow, row by row, so the flow stays compact; a region moves further right, or its last node down to the row above the merge point, only when that keeps a straight line from running through a node. Merge points and loop exits sit below everything their branches or body hold.
 //   - If: an If whose branch skips straight to where the other branch merges back sends the skip down and the branch with nodes to the side, so the skip line doesn't run through those nodes. Otherwise, when one branch ends abnormally (every way out of it raises an exception or passes an Error message) or ends normally within three nodes while the other goes on, that branch takes the side and the other goes down, whether it is True or False. Otherwise True goes down and False to the side, as in OutSystems' own templates (trueDown = false swaps them). The side branch starts on the If's row.
 //   - A side branch of up to three nodes that ends on its own without branching (a guard) lies on the If's row, left to right.
 //   - The main path (Start, then the branch that goes down at each If, For Each exit and Switch Otherwise) is one column; its nodes are placed first. When it ends in an End, that End sits on the lowest row of the flow.
 //   - Switch: conditions one column each to the right, in their order, except that conditions whose branch ends abnormally move to the right end; Otherwise down. For Each: body one column right on its row, exit down. Merges below their deepest branch, back in the main column.
-//   - Exception-handler chains in their own columns to the right; a comment linked to a node sits one column left of it, other comments keep their offset from the nearest node; unreachable nodes parked in a column of their own.
+//   - Exception-handler chains in their own columns, one empty column clear of the rows they span; a comment linked to a node sits one column left of it (else right of it, else half a row above), where neither it nor its line touches a node or another line; other comments keep their offset from the nearest node; unreachable nodes parked in a column of their own.
 //   - keepSpacing: the column width and row height are measured from the flow's own connected nodes (clamped to a readable range), so a tidied flow keeps the density the developer used.
 //   - setIfLabels: an If with no label gets a label made from its condition. The preview always lists the suggestions; set it only after the user agrees.
-// Verified live 2026-12-08 on Service Studio 11.55.100.65504 (preview only); the happy-path rules, guards, main path, Switch order, spacing, light mode and labels verified 2026-12-18 on 11.55.101.65529.
-// Output lines (preview): "ACTION|path|settings", "M|before|overlaps|upward|crossings|lines-through-nodes", "M|after|…", "C|moved|total" (nodes whose position changes), "S|colW|rowH|source" (spacing), then "N|id|type|label|x0|y0|x1|y1" per node, "E|from|to|kind" per connector (kind T/F = If True/False, C = For Each body, S/O = Switch condition/Otherwise), "D|if-id|which branch goes down|why" per If, "R|id|why" per moved node and "L|if-id|suggested label" per unlabeled If. Crossings count straight lines between node positions, an approximation of what Studio draws.
+// Verified live 2026-12-08 on Service Studio 11.55.100.65504 (preview only); the happy-path rules, guards, main path, Switch order, spacing, light mode and labels verified 2026-12-18 on 11.55.101.65529; the region layout verified 2026-12-18 on 11.55.101.65529 (186 and 117 nodes: no overlap, upward line, crossing or line through a node).
+// Output lines (preview): "ACTION|path|settings", "M|before|overlaps|upward|crossings|lines-through-nodes", "M|after|…", "C|moved|total" (nodes whose position changes), "S|colW|rowH|source" (spacing), "W|width-before|height-before|width-after|height-after" (the area the flow's nodes span), then "N|id|type|label|x0|y0|x1|y1" per node, "E|from|to|kind" per connector (kind T/F = If True/False, C = For Each body, S/O = Switch condition/Otherwise), "D|if-id|which branch goes down|why" per If, "R|id|why" per moved node and "L|if-id|suggested label" per unlabeled If. Crossings count straight lines between node positions, an approximation of what Studio draws.
 
 using OutSystems.Model;
 using OutSystems.Model.Enumerations;
@@ -226,72 +227,232 @@ eSpace => {
         return r;
     }
 
-    // ---- placement ----
-    var col = new Dictionary<OutSystems.Model.Logic.Nodes.IActionNode, int>();
-    var row = new Dictionary<OutSystems.Model.Logic.Nodes.IActionNode, int>();
-    var used = new HashSet<(int, int)>();
+    // ---- placement: structured layout, packed by contour ----
+    // Graph-drawing view (Sugiyama et al. 1981): step 1 removes the loops' back edges (DFS). Instead of
+    // placing node by node and shifting right on a collision (which left long, shallow lines running
+    // through other nodes), the flow is split into single-entry single-exit regions: the two sides of an If
+    // up to its merge point (its immediate post-dominator), the conditions of a Switch, the body of a For
+    // Each. Each region is laid out on its own, then placed next to the others as close as its contour
+    // (the cells it uses, row by row) allows, as in Reingold-Tilford tree drawing, so the flow stays
+    // compact. A candidate offset is accepted only when no straight line between the nodes in play runs
+    // through another node; the lines can't be routed, so they need a clear corridor.
     var back = new HashSet<(OutSystems.Model.Logic.Nodes.IActionNode, OutSystems.Model.Logic.Nodes.IActionNode)>();
-    var order = new List<OutSystems.Model.Logic.Nodes.IActionNode>();   // placement order, for light mode
-    void Place(OutSystems.Model.Logic.Nodes.IActionNode root, int rootCol, string spineWhy) {
-        var state = new Dictionary<OutSystems.Model.Logic.Nodes.IActionNode, int>();
-        void Dfs(OutSystems.Model.Logic.Nodes.IActionNode n) {
-            state[n] = 1;
-            foreach (var e in Succ(n)) {
-                if (col.ContainsKey(e.t)) continue;
-                if (!state.ContainsKey(e.t)) Dfs(e.t);
-                else if (state[e.t] == 1) back.Add((n, e.t));
-            }
-            state[n] = 2;
+    var post = new List<OutSystems.Model.Logic.Nodes.IActionNode>();
+    var dfsState = new Dictionary<OutSystems.Model.Logic.Nodes.IActionNode, int>();
+    void Dfs(OutSystems.Model.Logic.Nodes.IActionNode n) {
+        dfsState[n] = 1;
+        foreach (var t in Next(n).ToList()) {
+            if (!dfsState.ContainsKey(t)) Dfs(t);
+            else if (dfsState[t] == 1) back.Add((n, t));
         }
-        Dfs(root);
-        // S3: the main path follows the branch that goes down at each node; it is one column, placed first.
-        var spine = new List<OutSystems.Model.Logic.Nodes.IActionNode>();
-        var cur = root;
-        while (cur != null && state.ContainsKey(cur) && !spine.Contains(cur)) {
-            spine.Add(cur);
-            cur = Succ(cur).Where(e => e.dc == 0 && e.dr == 1 && !back.Contains((cur, e.t))).Select(e => e.t).FirstOrDefault();
-        }
-        var preds = state.Keys.ToDictionary(n => n, n => new List<(OutSystems.Model.Logic.Nodes.IActionNode p, int dc, int dr)>());
-        foreach (var n in state.Keys)
-            foreach (var e in Succ(n))
-                if (state.ContainsKey(e.t) && !back.Contains((n, e.t))) preds[e.t].Add((n, e.dc, e.dr));
-        var pending = new List<OutSystems.Model.Logic.Nodes.IActionNode>(state.Keys);
-        while (pending.Count > 0) {
-            var ready = pending.Where(x => preds[x].All(p => col.ContainsKey(p.p))).ToList();
-            if (ready.Count == 0) break;   // not a DAG after removing back edges - leave the rest where it is
-            var n = ready.FirstOrDefault(x => spine.Contains(x)) ?? ready[0];
-            pending.Remove(n);
-            bool onSpine = spine.Contains(n);
-            int c = onSpine ? rootCol : preds[n].Count == 0 ? rootCol : preds[n].Min(p => col[p.p] + p.dc);
-            int r = preds[n].Count == 0 ? 0 : preds[n].Max(p => row[p.p] + p.dr);
-            while (used.Contains((c, r))) c++;   // collision shift: never two nodes on one cell
-            col[n] = c; row[n] = r; used.Add((c, r));
-            order.Add(n);
-            if (!why.ContainsKey(n)) why[n] = onSpine ? spineWhy : guards.Contains(n) ? "short branch that ends on its own: kept on its If's row" : "flow order";
-        }
-        // S4: when the main path ends in an End, that End sits on the lowest row of this flow.
-        var last = spine.Count > 0 ? spine[spine.Count - 1] : null;
-        if (last is OutSystems.Model.Logic.Nodes.IEndNode && col.ContainsKey(last)) {
-            var others = state.Keys.Where(n => n != last && row.ContainsKey(n)).ToList();
-            int low = others.Count == 0 ? row[last] : others.Max(n => row[n]);
-            if (low > row[last]) {
-                used.Remove((col[last], row[last]));
-                while (used.Contains((col[last], low))) low++;
-                row[last] = low; used.Add((col[last], low));
-                why[last] = "main End: on the lowest row";
-            }
-        }
+        dfsState[n] = 2;
+        post.Add(n);
     }
     var start = nodes.OfType<OutSystems.Model.Logic.Nodes.IStartNode>().Single();
-    Place(start, 0, "main path");
-    foreach (var h in nodes.OfType<OutSystems.Model.Logic.Nodes.IExceptionHandlerNode>())
-        if (!col.ContainsKey(h)) Place(h, (col.Count == 0 ? 0 : col.Values.Max()) + 2, "exception handler path: its own columns to the right");
-    int parkCol = (col.Count == 0 ? 0 : col.Values.Max()) + 2, parkRow = 0;
+    var handlers = nodes.OfType<OutSystems.Model.Logic.Nodes.IExceptionHandlerNode>().ToList();
+    Dfs(start);
+    foreach (var h in handlers) if (!dfsState.ContainsKey(h)) Dfs(h);
+    var topo = new Dictionary<OutSystems.Model.Logic.Nodes.IActionNode, int>();
+    for (int i = 0; i < post.Count; i++) topo[post[post.Count - 1 - i]] = i;
+    IEnumerable<OutSystems.Model.Logic.Nodes.IActionNode> Fwd(OutSystems.Model.Logic.Nodes.IActionNode n) => Next(n).Where(t => !back.Contains((n, t)));
+    var reachCache = new Dictionary<OutSystems.Model.Logic.Nodes.IActionNode, HashSet<OutSystems.Model.Logic.Nodes.IActionNode>>();
+    HashSet<OutSystems.Model.Logic.Nodes.IActionNode> FReach(OutSystems.Model.Logic.Nodes.IActionNode from) {
+        if (reachCache.ContainsKey(from)) return reachCache[from];
+        var seen = new HashSet<OutSystems.Model.Logic.Nodes.IActionNode>();
+        var todo = new List<OutSystems.Model.Logic.Nodes.IActionNode> { from };
+        while (todo.Count > 0) {
+            var x = todo[todo.Count - 1]; todo.RemoveAt(todo.Count - 1);
+            if (!seen.Add(x)) continue;
+            todo.AddRange(Fwd(x));
+        }
+        reachCache[from] = seen;
+        return seen;
+    }
+    // The merge point of a set of branch heads: the first node, in flow order, that every branch which
+    // meets another one reaches. Branches that end on their own (an End, a Raise Exception) don't count.
+    OutSystems.Model.Logic.Nodes.IActionNode MergeOf(List<OutSystems.Model.Logic.Nodes.IActionNode> heads) {
+        var hs = heads.Where(h => h != null).Distinct().ToList();
+        var sets = hs.Select(h => FReach(h)).ToList();
+        var live = Enumerable.Range(0, hs.Count).Where(a => Enumerable.Range(0, hs.Count).Any(b => b != a && sets[a].Overlaps(sets[b]))).ToList();
+        if (live.Count < 2) return null;
+        var common = new HashSet<OutSystems.Model.Logic.Nodes.IActionNode>(sets[live[0]]);
+        foreach (var k in live.Skip(1)) common.IntersectWith(sets[k]);
+        if (common.Count == 0) common = new HashSet<OutSystems.Model.Logic.Nodes.IActionNode>(live.SelectMany(k => sets[k]).Where(n => live.Count(k => sets[k].Contains(n)) >= 2));
+        return common.Count == 0 ? null : common.OrderBy(n => topo.ContainsKey(n) ? topo[n] : int.MaxValue).First();
+    }
+    // Does the straight line a-b run through the box of a node centred at c (about 1500 x 560)?
+    bool SegHits(double ax0, double ay0, double bx0, double by0, double cx0, double cy0) {
+        double x0 = cx0 - 750, x1 = cx0 + 750, y0 = cy0 - 280, y1 = cy0 + 280, t0 = 0, t1 = 1, dx = bx0 - ax0, dy = by0 - ay0;
+        foreach (var (p, q) in new[] { (-dx, ax0 - x0), (dx, x1 - ax0), (-dy, ay0 - y0), (dy, y1 - ay0) }) {
+            if (p == 0) { if (q < 0) return false; continue; }
+            double r = q / p;
+            if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+            else { if (r < t0) return false; if (r < t1) t1 = r; }
+        }
+        return t0 < t1;
+    }
+    // Lines between the given nodes that run through another of them, in grid cells.
+    int Through(List<(OutSystems.Model.Logic.Nodes.IActionNode n, int c, int r)> pts) {
+        var pos = new Dictionary<OutSystems.Model.Logic.Nodes.IActionNode, (double x, double y)>();
+        foreach (var p in pts) pos[p.n] = (p.c * (double)colW, p.r * (double)rowH);
+        int count = 0;
+        foreach (var p in pts) foreach (var t in Next(p.n)) {
+            if (!pos.ContainsKey(t) || t == p.n) continue;
+            var a = pos[p.n]; var b = pos[t];
+            foreach (var q in pts) {
+                if (q.n == p.n || q.n == t) continue;
+                var c = pos[q.n];
+                if (SegHits(a.x, a.y, b.x, b.y, c.x, c.y)) count++;
+            }
+        }
+        return count;
+    }
+    var placed = new HashSet<OutSystems.Model.Logic.Nodes.IActionNode>();
+    var exits = new HashSet<OutSystems.Model.Logic.Nodes.IActionNode>();   // exits of the loops being laid out: a body stops there
+    // Where to put a region S (cells relative to its entry) next to what is already placed (P): the smallest
+    // column offset at which its cells are free and no line in the rows it spans runs through a node, trying a
+    // few offsets to the right of the first free one. A branch that ends at a merge point may also have its last
+    // node moved down to the row just above that point, so the line back to the main column is short instead of
+    // cutting across the other branch (only a node that leads nowhere else in the branch, and never the branch's
+    // first node, which stays on its If's row). Compactness first: with no clear offset, the fewest lines through nodes
+    // wins, the leftmost on a tie. Returns S's cells in P's coordinates.
+    List<(OutSystems.Model.Logic.Nodes.IActionNode n, int c, int r)> Fit(List<(OutSystems.Model.Logic.Nodes.IActionNode n, int c, int r)> P, List<(OutSystems.Model.Logic.Nodes.IActionNode n, int c, int r)> S, int sRow, OutSystems.Model.Logic.Nodes.IActionNode merge, int mergeRow, int from) {
+        var occ = new HashSet<(int, int)>(P.Select(p => (p.c, p.r)));
+        int lo = sRow - 1, hi = mergeRow >= 0 ? mergeRow : sRow + S.Max(s => s.r) + 1;
+        var band = P.Where(p => p.r >= lo && p.r <= hi).ToList();
+        var variants = new List<List<(OutSystems.Model.Logic.Nodes.IActionNode n, int c, int r)>> { S };
+        if (merge != null && mergeRow >= 0) {
+            int last = mergeRow - 1 - sRow;
+            var tails = S.Where(s => s.n != S[0].n && Next(s.n).Contains(merge) && !Next(s.n).Any(t => S.Any(o => o.n == t)) && s.r < last && !S.Any(o => o.c == s.c && o.r > s.r)).Select(s => s.n).ToList();
+            if (tails.Count > 0) variants.Add(S.Select(s => tails.Contains(s.n) ? (n: s.n, c: s.c, r: last) : s).ToList());
+        }
+        int cmin = from;
+        while (S.Any(s => occ.Contains((s.c + cmin, s.r + sRow)))) cmin++;
+        int best = cmin, bestCount = int.MaxValue;
+        var bestV = S;
+        for (int c = cmin; c <= cmin + 4 && bestCount > 0; c++)
+            foreach (var v in variants) {
+                if (v.Any(s => occ.Contains((s.c + c, s.r + sRow)))) continue;
+                var pts = band.Concat(v.Select(s => (s.n, s.c + c, s.r + sRow))).ToList();
+                if (merge != null && mergeRow >= 0 && !pts.Any(p => p.n == merge)) pts.Add((merge, 0, mergeRow));
+                int t = Through(pts);
+                if (t < bestCount) { bestCount = t; best = c; bestV = v; }
+            }
+        return bestV.Select(s => (n: s.n, c: s.c + best, r: s.r + sRow)).ToList();
+    }
+    // A guard (S2) lies on its If's row, left to right.
+    List<(OutSystems.Model.Logic.Nodes.IActionNode n, int c, int r)> RowOf(OutSystems.Model.Logic.Nodes.IActionNode first) {
+        var R = new List<(OutSystems.Model.Logic.Nodes.IActionNode n, int c, int r)>();
+        var cur = first;
+        while (cur != null && !placed.Contains(cur) && guards.Contains(cur)) { placed.Add(cur); R.Add((cur, R.Count, 0)); why[cur] = "short branch that ends on its own: kept on its If's row"; cur = Fwd(cur).FirstOrDefault(); }
+        return R;
+    }
+    // Lay out the chain that starts at first and runs until stop (a merge point further out) or its end.
+    // Cells are relative: first sits at column 0, row 0. Column 0 is the chain's own main path.
+    List<(OutSystems.Model.Logic.Nodes.IActionNode n, int c, int r)> Chain(OutSystems.Model.Logic.Nodes.IActionNode first, OutSystems.Model.Logic.Nodes.IActionNode stop) {
+        var P = new List<(OutSystems.Model.Logic.Nodes.IActionNode n, int c, int r)>();
+        int rw = 0;
+        var cur = first;
+        while (cur != null && cur != stop && !placed.Contains(cur) && !exits.Contains(cur)) {
+            placed.Add(cur);
+            P.Add((cur, 0, rw));
+            if (cur is OutSystems.Model.Logic.Nodes.IIfNode i) {
+                bool tDown = Side(i).tDown;
+                var down = tDown ? i.TrueTarget : i.FalseTarget;
+                var side = tDown ? i.FalseTarget : i.TrueTarget;
+                if (down == null || side == null || down == side) { cur = down ?? side; rw++; continue; }
+                var merge = MergeOf(new List<OutSystems.Model.Logic.Nodes.IActionNode> { down, side });
+                var inner = merge ?? stop;
+                var D = down == merge ? new List<(OutSystems.Model.Logic.Nodes.IActionNode n, int c, int r)>() : Chain(down, inner);
+                var S = side == merge ? new List<(OutSystems.Model.Logic.Nodes.IActionNode n, int c, int r)>() : guards.Contains(side) ? RowOf(side) : Chain(side, inner);
+                foreach (var d in D) P.Add((d.n, d.c, d.r + rw + 1));
+                int bottom = Math.Max(D.Count == 0 ? rw : rw + 1 + D.Max(d => d.r), S.Count == 0 ? rw : rw + S.Max(s => s.r));
+                if (S.Count > 0) {
+                    foreach (var s in Fit(P, S, rw, merge, merge != null ? bottom + 1 : -1, 1)) { P.Add(s); if (!why.ContainsKey(s.n)) why[s.n] = "side branch of " + Short(i) + ": " + Side(i).why; }
+                }
+                rw = bottom + 1;
+                cur = merge;
+                if (merge != null && !why.ContainsKey(merge)) why[merge] = "merge point: below the branches that meet there";
+                continue;
+            }
+            if (cur is OutSystems.Model.Logic.Nodes.IForEachNode f) {
+                int bottom = rw;
+                if (f.CycleTarget != null && !placed.Contains(f.CycleTarget)) {
+                    bool mark = f.Target != null && exits.Add(f.Target);
+                    var B = Chain(f.CycleTarget, cur);
+                    if (mark) exits.Remove(f.Target);
+                    if (B.Count > 0) {
+                        foreach (var b in Fit(P, B, rw, null, -1, 1)) { P.Add(b); if (!why.ContainsKey(b.n)) why[b.n] = "For Each body: to the right of its loop"; }
+                        bottom = rw + B.Max(b => b.r);
+                    }
+                }
+                rw = bottom + 1;
+                cur = f.Target;
+                if (cur != null && !why.ContainsKey(cur)) why[cur] = "after the loop: below the whole loop body";
+                continue;
+            }
+            if (cur is OutSystems.Model.Logic.Nodes.ISwitchNode sw) {
+                var heads = switchOrder[sw].Where(h => h != null).Distinct().ToList();
+                var other = sw.OtherwiseTarget;
+                var merge = MergeOf(heads.Concat(new[] { other }).Where(h => h != null).ToList());
+                var inner = merge ?? stop;
+                var O = (other == null || other == merge) ? new List<(OutSystems.Model.Logic.Nodes.IActionNode n, int c, int r)>() : Chain(other, inner);
+                foreach (var o in O) P.Add((o.n, o.c, o.r + rw + 1));
+                var shapes = new List<List<(OutSystems.Model.Logic.Nodes.IActionNode n, int c, int r)>>();
+                foreach (var h in heads) if (h != merge && !placed.Contains(h)) shapes.Add(Chain(h, inner));
+                int bottom = O.Count == 0 ? rw : rw + 1 + O.Max(o => o.r);
+                foreach (var S in shapes) if (S.Count > 0) bottom = Math.Max(bottom, rw + 1 + S.Max(s => s.r));
+                int nextCol = 1;   // conditions keep their order left to right: each starts right of the one before
+                foreach (var S in shapes) {
+                    if (S.Count == 0) continue;
+                    var fitted = Fit(P, S, rw + 1, merge, merge != null ? bottom + 1 : -1, nextCol);
+                    nextCol = fitted[0].c + 1;
+                    foreach (var s in fitted) { P.Add(s); if (!why.ContainsKey(s.n)) why[s.n] = "Switch condition: to the right, in condition order"; }
+                }
+                rw = bottom + 1;
+                cur = merge;
+                continue;
+            }
+            rw++;
+            cur = Fwd(cur).FirstOrDefault();
+        }
+        return P;
+    }
+    var col = new Dictionary<OutSystems.Model.Logic.Nodes.IActionNode, int>();
+    var row = new Dictionary<OutSystems.Model.Logic.Nodes.IActionNode, int>();
+    var main = Chain(start, null);
+    foreach (var p in main) { col[p.n] = p.c; row[p.n] = p.r; if (p.c == 0 && !why.ContainsKey(p.n)) why[p.n] = "main path"; }
+    // S4: when the main path ends in an End, that End sits on the lowest row of this flow.
+    var lastMain = main.Where(p => p.c == 0).OrderBy(p => p.r).LastOrDefault();
+    if (lastMain.n is OutSystems.Model.Logic.Nodes.IEndNode && row.Values.Max() > lastMain.r) { row[lastMain.n] = row.Values.Max(); why[lastMain.n] = "main End: on the lowest row"; }
+    // Parts the regions don't cover (a line into the middle of another branch, say) are left over:
+    // each leftover chain goes below its lowest placed predecessor, as far left as it fits.
+    foreach (var n in post.AsEnumerable().Reverse().ToList()) {
+        if (placed.Contains(n) || handlers.Contains(n)) continue;
+        var pr = col.Keys.Where(m => Fwd(m).Contains(n)).OrderBy(m => row[m]).LastOrDefault();
+        if (pr == null) continue;
+        var F = Chain(n, null).Select(q => (n: q.n, c: q.c + col[pr], r: q.r)).ToList();
+        var all = col.Keys.Select(k => (k, col[k], row[k])).ToList();
+        foreach (var q in Fit(all, F, row[pr] + 1, null, -1, 0)) { col[q.n] = q.c; row[q.n] = q.r; why[q.n] = "outside the If/Switch/loop structure: below the node before it"; }
+    }
+    // Exception-handler paths: their own columns to the right of the main flow, from the top, one empty column
+    // clear of the rows they span (so beside the narrow top of a flow rather than past its widest part).
+    foreach (var h in handlers) {
+        if (placed.Contains(h)) continue;
+        var H = Chain(h, null);
+        int hRows = H.Max(q => q.r) + 1;
+        int c0 = col.Where(kv => row[kv.Key] <= hRows).Select(kv => kv.Value).DefaultIfEmpty(-2).Max() + 2;
+        foreach (var p in H) { col[p.n] = p.c + c0; row[p.n] = p.r; why[p.n] = "exception handler path: its own columns to the right"; }
+    }
+    // Nodes nothing reaches (left unwired) are parked in a column of their own.
+    int parkCol = col.Values.Max() + 2, parkRow = 0;
     foreach (var n in nodes)
         if (!col.ContainsKey(n) && !(n is OutSystems.Model.Logic.Nodes.ICommentNode)) {
-            col[n] = parkCol; row[n] = parkRow++; order.Add(n);
+            col[n] = parkCol; row[n] = parkRow++;
             why[n] = "not reachable from Start: parked in a column of its own";
         }
+    // Light mode works through the nodes in flow order.
+    var order = nodes.Where(n => col.ContainsKey(n)).OrderBy(n => topo.ContainsKey(n) ? topo[n] : int.MaxValue).ToList();
 
     // Start keeps its position; everything else hangs off it.
     var ax = new Dictionary<OutSystems.Model.Logic.Nodes.IActionNode, int>();
@@ -319,8 +480,9 @@ eSpace => {
     }
 
     // A comment connected to a node goes one column left of that node, on its row, so its line is
-    // short and horizontal (the main column has nothing to its left). Any other comment keeps its
-    // offset from the nearest node. Either way it then steps outwards until it is clear.
+    // short and horizontal (the main column has nothing to its left). When that spot is taken, or its line
+    // would run through a node, it tries the right of the node, then half a row above on either side. Any
+    // other comment keeps its offset from the nearest node. Either way it then steps outwards until it is clear.
     // In light mode a comment stays where it is unless it overlaps a node.
     foreach (var cm in nodes.Where(n => n is OutSystems.Model.Logic.Nodes.ICommentNode)) {
         var linked = cm.Connectors.Where(c => c.Target != null && col.ContainsKey(c.Target)).Select(c => c.Target).FirstOrDefault();
@@ -328,7 +490,17 @@ eSpace => {
             .OrderBy(n => (long)(bx[n] - bx[cm]) * (bx[n] - bx[cm]) + (long)(by[n] - by[cm]) * (by[n] - by[cm])).FirstOrDefault();
         int cx, cy, step;
         if (light) { cx = bx[cm]; cy = by[cm]; step = colW / 2; }
-        else if (linked != null) { cx = ax[linked] - colW; cy = ay[linked]; step = -colW / 2; why[cm] = "comment: one column left of the node it is linked to"; }
+        else if (linked != null) {
+            cx = ax[linked] - colW; cy = ay[linked]; step = -colW / 2; why[cm] = "comment: one column left of the node it is linked to";
+            foreach (var (ox, oy, w) in new[] { (-colW, 0, "left of"), (colW, 0, "right of"), (-colW, -rowH / 2, "above, left of"), (colW, -rowH / 2, "above, right of") }) {
+                int tx = ax[linked] + ox, ty = ay[linked] + oy;
+                if (ax.Keys.Any(n => n != cm && Near(ax[n], ay[n], tx, ty))) continue;
+                if (ax.Keys.Any(n => n != cm && n != linked && !(n is OutSystems.Model.Logic.Nodes.ICommentNode) && SegHits(tx, ty, ax[linked], ay[linked], ax[n], ay[n]))) continue;
+                if (ax.Keys.Any(n => !(n is OutSystems.Model.Logic.Nodes.ICommentNode) && Next(n).Any(t => ax.ContainsKey(t) && SegHits(ax[n], ay[n], ax[t], ay[t], tx, ty)))) continue;
+                cx = tx; cy = ty; why[cm] = "comment: " + w + " the node it is linked to";
+                break;
+            }
+        }
         else if (anchor != null) { cx = ax[anchor] + (bx[cm] - bx[anchor]); cy = ay[anchor] + (by[cm] - by[anchor]); step = colW / 2; why[cm] = "comment: keeps its offset from the nearest node"; }
         else { cx = bx[cm]; cy = by[cm]; step = colW / 2; }
         bool moved = false;
@@ -341,6 +513,10 @@ eSpace => {
     // Light mode keeps the developer's coordinates, so it doesn't shift.
     int shiftX = light ? 0 : 300 - ax.Values.Min(), shiftY = light ? 0 : 300 - ay.Values.Min();
     foreach (var n in ax.Keys.ToList()) { if (shiftX > 0) ax[n] += shiftX; if (shiftY > 0) ay[n] += shiftY; }
+    // A layout that wasn't readable gives no useful anchor: the host's auto-arrange may have put Start anywhere
+    // in its column (y = 85300 for a 186-node flow, 2026-12-18), leaving the canvas above the flow empty.
+    // Such a flow starts at the top instead.
+    if (!light && !readable) { int top = 800 - ay.Values.Min(); foreach (var n in ax.Keys.ToList()) ay[n] += top; }
 
     // ---- S9: labels for unlabeled Ifs, made from the condition ----
     string Suggest(string cond) {
@@ -383,6 +559,9 @@ eSpace => {
         }
         return "M|" + tag + "|" + ov + "|" + up + "|" + cr + "|" + thru;
     }
+    // Width and height the flow covers (node centres, comments left out).
+    string Size(Dictionary<OutSystems.Model.Logic.Nodes.IActionNode, int> X, Dictionary<OutSystems.Model.Logic.Nodes.IActionNode, int> Y) =>
+        flowNodes.Count == 0 ? "0|0" : (flowNodes.Max(n => X[n]) - flowNodes.Min(n => X[n])) + "|" + (flowNodes.Max(n => Y[n]) - flowNodes.Min(n => Y[n]));
     var before = Metrics("before", bx, by);
     var after = Metrics("after", ax, ay);
     var am = after.Split('|');
@@ -394,7 +573,11 @@ eSpace => {
     if (apply) {
         var bm = before.Split('|');
         if (am[2] != "0" || am[3] != "0") throw new Exception("TIDY refused (" + actionPath + "), nothing moved: " + after);
-        if (int.Parse(am[4]) > int.Parse(bm[4]) || int.Parse(am[5]) > int.Parse(bm[5]))
+        // Crossings and lines through nodes are compared only with a layout that was readable to begin with
+        // (no overlap, no upward line). Nodes stacked on one another have zero-length lines that cross nothing,
+        // so a stacked flow would "gain" crossings from any layout (seen 2026-12-18: 186 nodes, 0 -> 4).
+        bool readableBefore = bm[2] == "0" && bm[3] == "0";
+        if (readableBefore && (int.Parse(am[4]) > int.Parse(bm[4]) || int.Parse(am[5]) > int.Parse(bm[5])))
             throw new Exception("TIDY refused (" + actionPath + "), more crossings or lines through nodes than before, nothing moved: " + before + " -> " + after);
         foreach (var n in nodes) { n.HorizontalPosition = ax[n]; n.VerticalPosition = ay[n]; }
         if (setIfLabels) foreach (var kv in labels) kv.Key.Label = kv.Value;
@@ -403,7 +586,8 @@ eSpace => {
             "ACTION|" + actionPath + "|trueDown=" + trueDown + " light=" + light + " keepSpacing=" + keepSpacing,
             before, after,
             "C|" + movedNodes.Count + "|" + nodes.Count,
-            "S|" + colW + "|" + rowH + "|" + spacing };
+            "S|" + colW + "|" + rowH + "|" + spacing,
+            "W|" + Size(bx, by) + "|" + Size(ax, ay) };
         foreach (var n in nodes) lines.Add("N|" + id[n] + "|" + n.GetType().Name + "|" + Short(n) + "|" + bx[n] + "|" + by[n] + "|" + ax[n] + "|" + ay[n]);
         foreach (var e in edges) lines.Add("E|" + id[e.s] + "|" + id[e.t] + "|" + e.k);
         foreach (var i in nodes.OfType<OutSystems.Model.Logic.Nodes.IIfNode>()) lines.Add("D|" + id[i] + "|" + (Side(i).tDown ? "True down" : "False down") + "|" + Side(i).why);

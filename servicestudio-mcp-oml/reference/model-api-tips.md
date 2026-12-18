@@ -177,7 +177,8 @@ flows (`ArrangeAllNodes()` belongs to `IUIFlow`, the screen flow), and connector
    `PROBE:` with each node's position before and after, plus four counts per layout: overlapping
    nodes, upward forward edges, line crossings and lines running through a node. It also says why:
    which branch each If sends down and why (`D|`), why each moved node moved (`R|`), how many nodes
-   move (`C|`), the spacing used (`S|`), and a label for each If that has none (`L|`).
+   move (`C|`), the spacing used (`S|`), the width and height the flow spans before and after (`W|`),
+   and a label for each If that has none (`L|`).
 2. **Show the user.** Save the text after `PROBE:` to a file and draw it with
    `python render_preview.py out.html probe.txt`, in the fork's `tidy-action-flow` skill. The page
    lists the reasons under the before/after drawings.
@@ -194,9 +195,19 @@ Settings at the top of the lambda:
 | `setIfLabels` | `false` | `true` also sets each suggested If label when applying. Labels change what the developer reads, not just where it sits: ask the user first |
 | `trueDown` | `true` | The direction for an If with no reason to prefer a branch |
 
+How the layout pass places nodes: the flow is split into single-entry single-exit regions (the two
+sides of an If up to the point where they merge, the conditions of a Switch, the body of a For Each),
+as in structured graph drawing. Each region is laid out on its own and placed beside the others as far
+left as its cells allow, row by row (a contour, as in Reingold–Tilford tree drawing), so the flow stays
+compact. A region moves further right, or its last node down to the row above the merge point, only
+when that keeps a straight line from running through a node; lines can't be routed, so they need a
+clear corridor. Merge points and loop exits sit below everything their branches or body hold. Parts
+that aren't single-entry single-exit (a line into the middle of another branch) go below their
+lowest placed predecessor.
+
 Rules on top of the layout pass:
 
-- Start keeps its position.
+- Start keeps its position, unless the layout overlaps or points up; then the flow starts at the top.
 - **Which branch of an If goes down.** An If whose branch skips straight to where the other branch
   merges back sends the skip down and the branch with nodes to the side, so the skip line doesn't
   run through those nodes. Otherwise a branch that ends abnormally (every way out of it raises an
@@ -211,10 +222,24 @@ Rules on top of the layout pass:
   lowest row, so "reach the bottom" reads as "succeeded".
 - **Switch.** Conditions go one column each to the right in their order, except that conditions whose
   branch ends abnormally move to the right end; Otherwise goes down.
-- A comment linked to a node sits one column left of it; if anything would land left of x = 300,
-  the whole flow moves right (not in light mode).
+- A comment linked to a node sits one column left of it, or right of it, or half a row above, wherever
+  neither it nor its line touches a node or another line; if anything would land left of x = 300, the
+  whole flow moves right (not in light mode).
+- Exception-handler paths take their own columns, one empty column clear of the rows they span, so
+  they sit beside the narrow top of a flow rather than past its widest part.
 
-Verified 2026-12-18 on Service Studio 11.55.101.65529, in a working copy (nothing merged):
+Region layout, verified 2026-12-18 on Service Studio 11.55.101.65529 (overlaps / upward / crossings /
+lines through nodes; width × height in Studio units):
+
+| Flow | Before | After |
+| --- | --- | --- |
+| Test action, 186 nodes (35 Ifs, 3 loops, 3 Switches), stacked by the host's auto-arrange | 3630 / 82 / 0 / 9295 | 0 / 0 / 0 / 0, 20108 × 116535 |
+| The same action tidied by the earlier node-by-node pass | 0 / 0 / 4 / 23, 16452 × 108309 | 0 / 0 / 0 / 0, 20108 × 116535 (22 % wider, 8 % taller) |
+| Test action, 117 nodes | 0 / 67 / 0 / 1130 | 0 / 0 / 0 / 0, 7312 × 104196 |
+| The template login action (35 nodes) | 0 / 0 / 0 / 0, 11658 × 27657 | 0 / 0 / 0 / 0, 8228 × 27435 |
+| 12 screen actions of a sample app (3–13 nodes) | 10 unchanged; one 0 / 0 / 0 / 2, one 0 / 0 / 0 / 1 | All 0 / 0 / 0 / 0. Those two widen by one to three columns: a branch moves right so a diagonal line clears a node's corner, and a guard lies on its If's row |
+
+Earlier rules, verified 2026-12-18 on Service Studio 11.55.101.65529, in a working copy (nothing merged):
 
 | Flow | Result |
 | --- | --- |

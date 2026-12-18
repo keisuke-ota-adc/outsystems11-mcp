@@ -37,8 +37,9 @@ skill's `examples/TidyActionFlow.cs`. Run it with Python, paste what it prints o
 2. **Survey (when the user names a screen, or asks which flows need it).**
    `python scripts/build_lambda.py --screen Home` → run it. The `PROBE:` text has, per action:
    `ACTION|path`, `M|before|overlaps|upward|crossings|through`, `M|after|…`, `C|moved|total`,
-   `S|colW|rowH|source`, a `D|…` line per If (which branch goes down and why) and an `L|…` line per
-   suggested If label. Give the user a short table: action, before → after, nodes that would move.
+   `S|colW|rowH|source`, `W|width|height|width-after|height-after` (the area the flow spans), a `D|…`
+   line per If (which branch goes down and why) and an `L|…` line per suggested If label. Give the user
+   a short table: action, before → after, nodes that would move, and the size change when the flow grows.
    An action whose `before` is all zeros is already readable: say so and leave it alone unless asked.
 
 3. **Preview.** `python scripts/build_lambda.py --action "Home/OnReady"` → run it. Pass several actions

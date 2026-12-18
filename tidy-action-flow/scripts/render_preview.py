@@ -42,7 +42,7 @@ def split_actions(path):
 
 def parse(lines):
     action, metrics, nodes, edges = "", {}, {}, []
-    extra = {"C": None, "S": None, "D": [], "R": [], "L": []}
+    extra = {"C": None, "S": None, "W": None, "D": [], "R": [], "L": []}
     if True:
         for line in lines:
             p = line.rstrip("\n").split("|")
@@ -56,7 +56,7 @@ def parse(lines):
                 nodes[p[1]] = dict(type=p[2], label=label, b=(int(p[4]), int(p[5])), a=(int(p[6]), int(p[7])))
             elif p[0] == "E":
                 edges.append((p[1], p[2], p[3]))
-            elif p[0] in ("C", "S"):
+            elif p[0] in ("C", "S", "W"):
                 extra[p[0]] = p[1:]
             elif p[0] in ("D", "R", "L"):
                 extra[p[0]].append((p[1], "|".join(p[2:])))
@@ -72,6 +72,9 @@ def reasons(nodes, extra):
         out.append(f'<p>動かすノード：{extra["C"][0]} / {extra["C"][1]}</p>')
     if extra["S"]:
         out.append(f'<p>列の幅 {extra["S"][0]}、行の高さ {extra["S"][1]}（{html.escape(extra["S"][2])}）</p>')
+    if extra["W"] and len(extra["W"]) >= 4:
+        bw, bh, aw, ah = (int(v) for v in extra["W"][:4])
+        out.append(f"<p>フローの大きさ（幅 × 高さ）：{bw} × {bh} → {aw} × {ah}</p>")
     if extra["D"]:
         out.append("<h3>If ごとの判断</h3><ul>" + "".join(
             f"<li>{name(i)}：{html.escape(w.split('|')[0])}（{html.escape('|'.join(w.split('|')[1:]))}）</li>" for i, w in extra["D"]) + "</ul>")
