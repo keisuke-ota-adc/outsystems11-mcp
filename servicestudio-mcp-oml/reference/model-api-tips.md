@@ -213,7 +213,9 @@ Rules on top of the layout pass:
   run through those nodes. Otherwise a branch that ends abnormally (every way out of it raises an
   exception or passes an Error message), or that ends normally within three nodes while the other
   branch goes on, takes the side and the other branch goes down, whether it is True or False, so the
-  normal path reads top to bottom. Otherwise `trueDown`. The side branch starts on the If's row, as
+  normal path reads top to bottom. A call to a client action of the module that can only end after an
+  Error message (an extracted `ShowError`) counts as that message (verified 2026-12-23 on
+  11.55.102.15). Otherwise `trueDown`. The side branch starts on the If's row, as
   in OutSystems' own templates.
 - **Guards.** A side branch of up to three nodes that ends on its own without branching lies on its
   If's row, left to right, so a run of input checks doesn't push the main path aside.

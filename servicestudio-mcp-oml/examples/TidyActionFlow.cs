@@ -143,11 +143,28 @@ eSpace => {
     // way out of it does: each of its dead ends is a Raise Exception or is reached through an Error
     // message, and it never rejoins the rest of the flow. An abnormal ending found deeper, under a nested
     // If whose other side ends normally, doesn't count. Scores, strongest first: raises an exception (3),
-    // shows an error message (2), ends normally within three nodes while the other branch goes on longer
+    // shows an error message, itself or in the client action it calls (2), ends normally within three nodes while the other branch goes on longer
     // (1). Equal scores keep trueDown.
+    // An error Message, or a call to an action of this module that can only end after showing one
+    // (what an extracted "ShowError" action looks like). One level deep; a called server action can't show a Message.
+    bool ShowsError(OutSystems.Model.Logic.Nodes.IActionNode n) {
+        if (n is OutSystems.Model.Logic.Nodes.IMessageNode m) return m.Type == MessageType.Error;
+        if (!(n is OutSystems.Model.Logic.Nodes.IExecuteClientActionNode call && call.Action is OutSystems.Model.Logic.IAction called)) return false;
+        var seen = new HashSet<OutSystems.Model.Logic.Nodes.IActionNode>();
+        var todo = called.Nodes.Where(x => x is OutSystems.Model.Logic.Nodes.IStartNode).ToList();
+        bool shows = false;
+        while (todo.Count > 0) {
+            var x = todo[todo.Count - 1]; todo.RemoveAt(todo.Count - 1);
+            if (!seen.Add(x)) continue;
+            if (x is OutSystems.Model.Logic.Nodes.IMessageNode e && e.Type == MessageType.Error) { shows = true; continue; }
+            if (!Next(x).Any() && !(x is OutSystems.Model.Logic.Nodes.IRaiseExceptionNode)) return false;   // a way out without an error
+            todo.AddRange(Next(x));
+        }
+        return shows;
+    }
     (bool normal, bool raises, bool errorMsg) Outcome(HashSet<OutSystems.Model.Logic.Nodes.IActionNode> own, OutSystems.Model.Logic.Nodes.IActionNode from) {
         bool rejoins = own.Any(n => Next(n).Any(s => s != from && !own.Contains(s)));
-        var errs = own.Where(n => n is OutSystems.Model.Logic.Nodes.IMessageNode m && m.Type == MessageType.Error).ToList();
+        var errs = own.Where(ShowsError).ToList();
         var ends = own.Where(n => !Next(n).Any() && !(n is OutSystems.Model.Logic.Nodes.IRaiseExceptionNode)).ToList();
         bool normalEnd = ends.Any(e => !errs.Any(m => m == e || Reaches(m, e, from)));
         return (rejoins || normalEnd, own.Any(n => n is OutSystems.Model.Logic.Nodes.IRaiseExceptionNode), errs.Count > 0);
