@@ -50,7 +50,7 @@ $ErrorActionPreference = "Stop"
 
 $RepoUrl = "https://github.com/keisuke-ota-adc/outsystems11-mcp.git"
 $SkillName = "servicestudio-mcp-oml"
-$CompanionSkills = @("tidy-action-flow")
+$CompanionSkills = @("tidy-action-flow", "refactor-action-flow")
 $MarkerName = ".fork-version"
 $Target = Join-Path $SkillsDir $SkillName
 $BackupRoot = Join-Path (Split-Path $SkillsDir -Parent) "skill-backups\$SkillName"

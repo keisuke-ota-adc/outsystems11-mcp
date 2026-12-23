@@ -1,10 +1,10 @@
 # OutSystems 11 MCP
 
-> **About this fork:** a personal fork of [OutSystems/outsystems11-mcp](https://github.com/OutSystems/outsystems11-mcp) that fixes flow nodes stacking on top of each other and adds `tidy-action-flow`, a companion skill that re-lays out existing action flows so the normal path reads top to bottom. The Japanese section below explains how to try it alongside the official skill. The original README follows it.
+> **About this fork:** a personal fork of [OutSystems/outsystems11-mcp](https://github.com/OutSystems/outsystems11-mcp) that fixes flow nodes stacking on top of each other and adds two companion skills: `tidy-action-flow` re-lays out existing action flows so the normal path reads top to bottom, and `refactor-action-flow` proposes which parts of a long flow to extract into their own actions. The Japanese section below explains how to try it alongside the official skill. The original README follows it.
 
 ## このフォークについて
 
-このリポジトリは [OutSystems/outsystems11-mcp](https://github.com/OutSystems/outsystems11-mcp) の個人のフォークで、OutSystems の公式のものではありません。このフォークは、本家のスキル servicestudio-mcp-oml にアクションのフローでノードが重なる問題の修正を加え、既存のフローを読みやすく並べ直すスキル tidy-action-flow を足したものです。
+このリポジトリは [OutSystems/outsystems11-mcp](https://github.com/OutSystems/outsystems11-mcp) の個人のフォークで、OutSystems の公式のものではありません。このフォークは、本家のスキル servicestudio-mcp-oml にアクションのフローでノードが重なる問題の修正を加え、既存のフローを読みやすく並べ直すスキル tidy-action-flow と、長いフローから別のアクションに切り出す部分を提案するスキル refactor-action-flow を足したものです。
 
 ### 本家との違い
 
@@ -58,11 +58,44 @@
 - 整列の機能の対象は、アクションのフローです。画面遷移のフローと BPT（Process）のフローは対象外です。これまでに確かめたのは、Mobile のモジュールだけです。
 - 整列の機能は試作です。2026-12-18 に Service Studio 11.55.101 で、実際のモバイルアプリの Home 画面の 12 個のアクションを調べ、整える必要のあった 4 個を整えてマージしました。4 個のアクションで、ノードの重なりは 22 組から 0 組に、上を向く線は 7 本から 0 本になりました。
 
+### 切り出しの提案（試作）
+
+スキル `refactor-action-flow` は、1 つのアクションのフローを調べて、別のアクションに切り出すと読みやすくなる部分を提案します。ユーザーが提案に同意すると、エージェントが MCP でその部分を別のアクションに切り出します。
+
+このスキルは、Claude Code で `/refactor-action-flow` を呼ぶか、エージェントに次のように頼むと使えます。
+
+- 「Login 画面の LoginSSO のフローが長いので、分け方を提案して」
+- 「OrderApprove をサブアクションに分けたい」
+- 「提案の 1 と 3 を切り出して」
+
+エージェントは次の順で進めます。
+
+1. エージェントはフローを読み、診断と切り出しの候補を作ります。モジュールは何も変えません。
+2. エージェントは候補の中から、内容を表す名前を付けられるものだけを選び、提案の図（HTML）を見せます。図は、切り出す範囲を色と番号で示し、切り出した後のフローの見込みも表示します。図の横には、提案ごとの理由と、Input、Output が付きます。
+3. ユーザーは、切り出す提案を選びます。
+4. エージェントは、選ばれた範囲のノードを新しいアクションにコピーし、元の場所をその呼び出しに置き換えます。提案を作った後にフローが変わっていた場合と、モジュールに新しいエラーが出る場合は、何も保存せずに止まります。
+5. エージェントは `tidy-action-flow` でフローを並べ直し、結果を Service Studio のモジュールにマージします。ユーザーが Service Studio で保存するまで、変更は確定しません。
+
+診断の目安は、OutSystems の公式の資料（[O11 code patterns](https://github.com/OutSystems/docs-product/blob/master/src/monitor-and-troubleshoot/manage-tech-debt/code-patterns/ref-code-patterns.md)）から取っています。この資料は、画面のアクションと Preparation では 20 ノード、そのほかのアクションでは 40 ノードを超えると保守しにくくなるとしています。どの候補を優先するかの点数は、このスキルが独自に決めたものです。
+
+候補にするのは、入口が 1 つの、次の 3 種類の範囲です。
+
+- 流れの途中の範囲：どの分岐を通っても、同じノードに抜けます。
+- アクションの終わりまで続く分岐：分岐に入ると、元の流れに戻りません。
+- 同じ形の繰り返し：同じ並びのノードが 2 か所以上にあります。
+
+切り出しの提案には、次の制約があります。
+
+- 対象は、Mobile と Reactive のモジュールのアクションです。Preparation、画面遷移のフロー、BPT（Process）のフローは読めません。
+- 範囲の外のノードの出力を書き換えるなど、一部の範囲はエージェントが切り出せません。この場合は、提案の図にある手順に沿って、ユーザーが Service Studio で切り出します。
+- エージェントは、参照の切れやエラーがないことは確かめますが、アプリの動作は確かめません。切り出した後に、変わった分岐をユーザーが動かして確かめる必要があります。
+- この機能は試作です。2026-12-23 に Service Studio 11.55.102.15 で、実際のモバイルアプリのアクション LoginSSO から 3 つの部分を切り出し、フローを整列してマージするまでを確かめました。エラーは出ず、33 個のノードが 13 個になりました。切り出した後のアプリの動作は、まだ確かめていません。
+
 ### 本家のスキルとの切り替え
 
 本家のスキルとフォークのスキルは、同じフォルダー `~/.claude/skills/servicestudio-mcp-oml` に入ります。そのため、2 つのスキルを同時にはインストールできません。
 
-フォーク用のインストーラー（`scripts/install-fork.ps1`、`scripts/install-fork.sh`）は、インストール済みの本家のスキルを `~/.claude/skill-backups/servicestudio-mcp-oml/<日時>` に退避してから、フォークのスキルをコピーします。退避先はスキルのフォルダーの外なので、Claude Code は退避した本家のスキルを読み込みません。インストーラーに `-Restore` を付けて実行すると、フォークのスキルを消し、最も新しい退避を元の場所に戻します。整列のスキル `tidy-action-flow` は本家にないので、インストーラーはフォークのスキルと一緒に入れ、`-Restore` のときは一緒に消します。
+フォーク用のインストーラー（`scripts/install-fork.ps1`、`scripts/install-fork.sh`）は、インストール済みの本家のスキルを `~/.claude/skill-backups/servicestudio-mcp-oml/<日時>` に退避してから、フォークのスキルをコピーします。退避先はスキルのフォルダーの外なので、Claude Code は退避した本家のスキルを読み込みません。インストーラーに `-Restore` を付けて実行すると、フォークのスキルを消し、最も新しい退避を元の場所に戻します。`tidy-action-flow` と `refactor-action-flow` は本家にないので、インストーラーはフォークのスキルと一緒に入れ、`-Restore` のときは一緒に消します。
 
 ### 導入手順（Claude Code）
 
@@ -103,7 +136,7 @@
    powershell -ExecutionPolicy Bypass -File scripts\install-fork.ps1 -Status
    ```
 
-   `Installed: the fork` と、インストールしたコミットが表示されれば、フォークのスキルが入っています。bash では `bash scripts/install-fork.sh --status` です。整列のスキルは `~/.claude/skills/tidy-action-flow` に入ります。
+   `Installed: the fork` と、インストールしたコミットが表示されれば、フォークのスキルが入っています。bash では `bash scripts/install-fork.sh --status` です。整列のスキルは `~/.claude/skills/tidy-action-flow` に、切り出しの提案のスキルは `~/.claude/skills/refactor-action-flow` に入ります。
 
 ### 本家のスキルに戻す
 

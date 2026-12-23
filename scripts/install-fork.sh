@@ -22,7 +22,7 @@ set -euo pipefail
 
 REPO_URL="https://github.com/keisuke-ota-adc/outsystems11-mcp.git"
 SKILL_NAME="servicestudio-mcp-oml"
-COMPANION_SKILLS="tidy-action-flow"
+COMPANION_SKILLS="tidy-action-flow refactor-action-flow"
 MARKER=".fork-version"
 SKILLS_DIR="${SKILLS_DIR:-$HOME/.claude/skills}"
 SOURCE_DIR=""

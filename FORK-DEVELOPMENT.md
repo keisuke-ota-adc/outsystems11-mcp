@@ -14,6 +14,7 @@
 
 - `scripts/install-fork.ps1`、`scripts/install-fork.sh`
 - 整列の機能のスキル `tidy-action-flow/`（フォーク用のインストーラーが本家のスキルと一緒に入れる）
+- 切り出しの提案のスキル `refactor-action-flow/`（同じく、フォーク用のインストーラーが入れる）
 - README の冒頭の「このフォークについて」の節
 - `servicestudio-mcp-oml/SKILL.md` の「Fork note」の段落
 - このファイル（`FORK-DEVELOPMENT.md`）と、`CLAUDE.md` の末尾の「Fork」の節
@@ -71,6 +72,19 @@ README の冒頭と SKILL.md の冒頭は、本家の変更とぶつかりやす
 - 合流点に向かう斜めの線がノードの角をかすめることがあります（適用したアクションで 2 本）。
 - BPT（Process）のフローは、ノードの型が違うので対象外です。
 - `LayoutActionFlow.cs` と `TidyActionFlow.cs` で、配置の処理が重複しています。
+
+### 切り出しの提案（`refactor-action-flow/`）
+
+- ラムダはフローの事実を読むだけで、診断と候補の計算は Python（`scripts/analyze_flow.py`）が行います。Python の部分は `python -B -m unittest discover -s refactor-action-flow/tests` で、Service Studio がなくても確かめられます。
+- 提案の画面は `tidy-action-flow/assets/preview.html` を使っています。このファイルを変えたら、整列のプレビューと切り出しの提案の両方を確かめます。
+- 候補に点数を付ける式と、候補にする最小のノード数（4）は、このスキルで決めた値です。OutSystems の公式の目安ではありません。
+- 切り出しは `assets/ExtractActions.cs` が `IObject.Copy` でノードをまとめてコピーして行います。コピーしたノードの間の線と参照は保たれます（2026-12-23 に Service Studio 11.55.102.15 で確認）。
+- `act.Nodes` の並び順は、同じ編集セッションの中でも呼び出しのたびに変わります（2026-12-23 に確認）。ノードの番号はキーの順で決め、切り出しのときはキーでノードを探します。
+- 式の型は、その式を持つノードがフローにつながっていないと決まりません。そのため、型を調べる仮の Assign は、範囲の前か後ろにつないでから使います。
+- Extract to Action は、終わる場所が 1 つに決まらない範囲を「Make sure the ending elements have a single exit path」というエラーで断ります（2026-12-23 に 11.55.102 で確認）。MCP での切り出しには、この制約はありません。
+- LoginSSO から 3 つの部分を切り出し、4 つのフローを整列してマージするまでを通しました（2026-12-23 に 11.55.102.15 で確認）。
+- エラーの Message をアクションに切り出すと、整列のラムダが元の分岐をエラーの分岐だと見分けられなくなり、エラーの分岐を本線に置きました。そのため、`TidyActionFlow.cs` は呼び出し先の Client Action も 1 段だけチェックします。
+- まだ確かめていないこと：切り出した後のアプリの動作、ブロックのアクションと Service Action、Aggregate や SQL を含む範囲、contract 6 のサーバー。
 
 ### 重なりのチェックの強制
 
