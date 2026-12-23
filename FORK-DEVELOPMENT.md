@@ -15,6 +15,7 @@
 - `scripts/install-fork.ps1`、`scripts/install-fork.sh`
 - 整列の機能のスキル `tidy-action-flow/`（フォーク用のインストーラーが本家のスキルと一緒に入れる）
 - 切り出しの提案のスキル `refactor-action-flow/`（同じく、フォーク用のインストーラーが入れる）
+- アクション名の提案のスキル `rename-actions/`（同じく、フォーク用のインストーラーが入れる）
 - README の冒頭の「このフォークについて」の節
 - `servicestudio-mcp-oml/SKILL.md` の「Fork note」の段落
 - このファイル（`FORK-DEVELOPMENT.md`）と、`CLAUDE.md` の末尾の「Fork」の節
@@ -85,6 +86,17 @@ README の冒頭と SKILL.md の冒頭は、本家の変更とぶつかりやす
 - LoginSSO から 3 つの部分を切り出し、4 つのフローを整列してマージするまでを通しました（2026-12-23 に 11.55.102.15 で確認）。
 - エラーの Message をアクションに切り出すと、整列のラムダが元の分岐をエラーの分岐だと見分けられなくなり、エラーの分岐を本線に置きました。そのため、`TidyActionFlow.cs` は呼び出し先の Client Action も 1 段だけチェックします。
 - まだ確かめていないこと：切り出した後のアプリの動作、ブロックのアクションと Service Action、Aggregate や SQL を含む範囲、contract 6 のサーバー。
+
+### アクション名の提案（`rename-actions/`）
+
+- このスキルは名前の案を出すだけで、名前を変更する処理は未実装です。ユーザーが Service Studio で名前を変更します。
+- ラムダ（`assets/InventoryActions.cs`）はモジュールを読むだけで、ルールとの照合は Python（`scripts/analyze_names.py`、`scripts/check_names.py`）が行います。Python の部分は `python -B -m unittest discover -s rename-actions/tests` で、Service Studio がなくても確かめられます。
+- モジュールの習慣とみなす基準（5 個以上の名前があり、その 80% 以上が同じ形）は、このスキルで決めた値です。OutSystems の公式の目安ではありません。
+- 「動詞で始める」「CRUD のアクションに決まったプレフィックスを付ける」という推奨は、公式ドキュメントのリポジトリ `OutSystems/docs-product` には見つかりませんでした（2026-12-23 に検索）。スキルは、この 2 つを公式の推奨として扱いません。
+- 名前の案は、HTML の画面ではなく会話で見せて、1 件ずつ尋ねます。案は文字だけで判断でき、答えもその場で受け取れるためです。
+- 68 個のアクションがある Mobile のモジュール 1 つで、アクションの一覧が `getActionNames` の結果と一致することを確かめました（2026-12-23 に Service Studio 11.55.102.15 で確認）。
+- 名前を変更する処理を作る前に、アクション名を変えたとき、呼び出しノードの名前、式の `アクション名.出力`、JavaScript の `$actions.名前` がどうなるかを、実機のプローブで確かめます。
+- まだ確かめていないこと：Timer、Service Action、SQL のノード、ロール、独自のエンティティを含むモジュールの読み取り。
 
 ### 重なりのチェックの強制
 

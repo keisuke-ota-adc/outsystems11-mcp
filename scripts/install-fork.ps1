@@ -10,8 +10,9 @@
     skills directory, so Claude Code doesn't load it) before installing the fork.
     -Restore removes the fork and puts the latest backup back.
 
-    The fork also installs a companion skill, tidy-action-flow, next to it. The official
-    skill has no such folder, so it is simply replaced on install and removed on -Restore.
+    The fork also installs its companion skills (tidy-action-flow, refactor-action-flow and
+    rename-actions) next to it. The official skill has no such folders, so they are simply
+    replaced on install and removed on -Restore.
 
     The MCP server is not part of the skill: both use the one built into Service Studio,
     so the port and the MCP registration stay as they are.
@@ -50,7 +51,7 @@ $ErrorActionPreference = "Stop"
 
 $RepoUrl = "https://github.com/keisuke-ota-adc/outsystems11-mcp.git"
 $SkillName = "servicestudio-mcp-oml"
-$CompanionSkills = @("tidy-action-flow", "refactor-action-flow")
+$CompanionSkills = @("tidy-action-flow", "refactor-action-flow", "rename-actions")
 $MarkerName = ".fork-version"
 $Target = Join-Path $SkillsDir $SkillName
 $BackupRoot = Join-Path (Split-Path $SkillsDir -Parent) "skill-backups\$SkillName"

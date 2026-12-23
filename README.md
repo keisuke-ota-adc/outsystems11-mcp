@@ -1,10 +1,14 @@
 # OutSystems 11 MCP
 
-> **About this fork:** a personal fork of [OutSystems/outsystems11-mcp](https://github.com/OutSystems/outsystems11-mcp) that fixes flow nodes stacking on top of each other and adds two companion skills: `tidy-action-flow` re-lays out existing action flows so the normal path reads top to bottom, and `refactor-action-flow` proposes which parts of a long flow to extract into their own actions. The Japanese section below explains how to try it alongside the official skill. The original README follows it.
+> **About this fork:** a personal fork of [OutSystems/outsystems11-mcp](https://github.com/OutSystems/outsystems11-mcp) that fixes flow nodes stacking on top of each other and adds three companion skills: `tidy-action-flow` re-lays out existing action flows so the normal path reads top to bottom, `refactor-action-flow` proposes which parts of a long flow to extract into their own actions, and `rename-actions` proposes better action names. The Japanese section below explains how to try it alongside the official skill. The original README follows it.
 
 ## このフォークについて
 
-このリポジトリは [OutSystems/outsystems11-mcp](https://github.com/OutSystems/outsystems11-mcp) の個人のフォークで、OutSystems の公式のものではありません。このフォークは、本家のスキル servicestudio-mcp-oml にアクションのフローでノードが重なる問題の修正を加え、既存のフローを読みやすく並べ直すスキル tidy-action-flow と、長いフローから別のアクションに切り出す部分を提案するスキル refactor-action-flow を足したものです。
+このリポジトリは [OutSystems/outsystems11-mcp](https://github.com/OutSystems/outsystems11-mcp) の個人のフォークで、OutSystems の公式のものではありません。このフォークは、本家のスキル servicestudio-mcp-oml にアクションのフローでノードが重なる問題の修正を加え、次の 3 つのスキルを足したものです。
+
+- `tidy-action-flow`：既存のフローを読みやすく並べ直します。
+- `refactor-action-flow`：長いフローから別のアクションに切り出す部分を提案し、ユーザーが同意した部分を切り出します。
+- `rename-actions`：アクション名を調べて、直したほうがよい名前の案を出します。名前の変更は、ユーザーが Service Studio で行います。
 
 ### 本家との違い
 
@@ -91,11 +95,38 @@
 - エージェントは、参照の切れやエラーがないことは確かめますが、アプリの動作は確かめません。切り出した後に、変わった分岐をユーザーが動かして確かめる必要があります。
 - この機能は試作です。2026-12-23 に Service Studio 11.55.102.15 で、実際のモバイルアプリのアクション LoginSSO から 3 つの部分を切り出し、フローを整列してマージするまでを確かめました。エラーは出ず、33 個のノードが 13 個になりました。切り出した後のアプリの動作は、まだ確かめていません。
 
+### アクション名の提案（試作）
+
+スキル `rename-actions` は、アクション名を調べて、直したほうがよい名前の案を出します。**このスキルが行うのは提案までで、モジュールは何も変えません。** 名前の変更は、ユーザーが Service Studio で行います。
+
+このスキルは、Claude Code で `/rename-actions` を呼ぶか、エージェントに次のように頼むと使えます。
+
+- 「Home 画面のアクションの命名を見直して」
+- 「命名ルールに合っているか調べて」
+- 「このアクションの名前を提案して」
+
+エージェントは次の順で進めます。
+
+1. エージェントは、モジュールのアクション名と、指定された画面やフォルダーのアクションの中身を読みます。
+2. エージェントは、プロジェクトの命名ルールをユーザーに確かめます。命名ルールの文書があれば、ユーザーはその文書をエージェントに渡します。ユーザーが確かめたルールは、プロジェクトのフォルダーの `outsystems-naming.json` に保存され、次回からも使われます。
+3. エージェントは、名前の案の一覧を会話に出します。一覧には、今の名前、案、理由、使っている場所、注意が載ります。
+4. ユーザーは、アクションごとに「今のまま」「変える」「例外にする」のどれかを答えます。別の名前を入力することもできます。例外にした名前には、次回から案が出ません。
+5. ユーザーは、変えると答えた名前を Service Studio で変更します。
+
+名前の書き方は、プロジェクトの命名ルール、モジュールの習慣、OutSystems の公式の推奨の順に優先して決めます。アクション名に当てはまる公式の推奨は、[Platform best practices](https://github.com/OutSystems/docs-product/blob/master/src/onboarding/outsystems-platform-best-practices.md) にある「英語を使う」「意味の分かる名前にする」「PascalCase で書く」「Timer から呼ぶアクションに `Timer_` を付ける」の 4 つです。`Action1` のようなデフォルトの名前と、動きと食い違う名前は、命名ルールに関係なくチェックします。
+
+アクション名の提案には、次の制約があります。
+
+- 対象は、Mobile と Reactive のモジュールの Server Action、Client Action、Service Action、画面とブロックのアクションです。Data Action、パラメーター、変数、画面、エンティティの名前は調べません。
+- Public なアクションの名前を変えると、そのアクションを使うほかのモジュールでも、依存関係を更新したときに名前が変わります。このスキルは、ほかのモジュールでの使用箇所を調べられません。
+- JavaScript から `$actions` で呼んでいるアクションの名前を変えるときは、JavaScript の中の名前もユーザーが確かめる必要があります。
+- この機能は試作です。2026-12-23 に Service Studio 11.55.102.15 で、68 個のアクションがある Mobile のモジュール 1 つから名前を読み取れることを確かめました。Timer、Service Action、SQL を含むモジュールでは、まだ確かめていません。
+
 ### 本家のスキルとの切り替え
 
 本家のスキルとフォークのスキルは、同じフォルダー `~/.claude/skills/servicestudio-mcp-oml` に入ります。そのため、2 つのスキルを同時にはインストールできません。
 
-フォーク用のインストーラー（`scripts/install-fork.ps1`、`scripts/install-fork.sh`）は、インストール済みの本家のスキルを `~/.claude/skill-backups/servicestudio-mcp-oml/<日時>` に退避してから、フォークのスキルをコピーします。退避先はスキルのフォルダーの外なので、Claude Code は退避した本家のスキルを読み込みません。インストーラーに `-Restore` を付けて実行すると、フォークのスキルを消し、最も新しい退避を元の場所に戻します。`tidy-action-flow` と `refactor-action-flow` は本家にないので、インストーラーはフォークのスキルと一緒に入れ、`-Restore` のときは一緒に消します。
+フォーク用のインストーラー（`scripts/install-fork.ps1`、`scripts/install-fork.sh`）は、インストール済みの本家のスキルを `~/.claude/skill-backups/servicestudio-mcp-oml/<日時>` に退避してから、フォークのスキルをコピーします。退避先はスキルのフォルダーの外なので、Claude Code は退避した本家のスキルを読み込みません。インストーラーに `-Restore` を付けて実行すると、フォークのスキルを消し、最も新しい退避を元の場所に戻します。`tidy-action-flow`、`refactor-action-flow`、`rename-actions` は本家にないので、インストーラーはフォークのスキルと一緒に入れ、`-Restore` のときは一緒に消します。
 
 ### 導入手順（Claude Code）
 
@@ -136,7 +167,7 @@
    powershell -ExecutionPolicy Bypass -File scripts\install-fork.ps1 -Status
    ```
 
-   `Installed: the fork` と、インストールしたコミットが表示されれば、フォークのスキルが入っています。bash では `bash scripts/install-fork.sh --status` です。整列のスキルは `~/.claude/skills/tidy-action-flow` に、切り出しの提案のスキルは `~/.claude/skills/refactor-action-flow` に入ります。
+   `Installed: the fork` と、インストールしたコミットが表示されれば、フォークのスキルが入っています。bash では `bash scripts/install-fork.sh --status` です。整列のスキルは `~/.claude/skills/tidy-action-flow` に、切り出しの提案のスキルは `~/.claude/skills/refactor-action-flow` に、アクション名の提案のスキルは `~/.claude/skills/rename-actions` に入ります。
 
 ### 本家のスキルに戻す
 
@@ -150,7 +181,7 @@ bash では `bash scripts/install-fork.sh --restore` です。戻したあとも
 
 ### フォークのスキルを更新する
 
-フォークのスキルが入っている状態で、同じインストーラーをもう一度実行します。インストーラーは、フォークのスキルと整列のスキルを上書きします。フォークのスキルを上書きするときは、退避を作りません。
+フォークのスキルが入っている状態で、同じインストーラーをもう一度実行します。インストーラーは、servicestudio-mcp-oml と、このフォークが足した 3 つのスキルを上書きします。フォークのスキルを上書きするときは、退避を作りません。
 
 ### 注意
 

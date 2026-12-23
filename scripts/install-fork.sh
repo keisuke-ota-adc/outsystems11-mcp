@@ -9,8 +9,9 @@
 # directory, so Claude Code doesn't load it). --restore puts the latest backup back.
 # The MCP server is the one built into Service Studio for both, so the port and the
 # MCP registration stay as they are.
-# The fork also installs a companion skill, tidy-action-flow, next to it. The official
-# skill has no such folder, so it is simply replaced on install and removed on --restore.
+# The fork also installs its companion skills (tidy-action-flow, refactor-action-flow and
+# rename-actions) next to it. The official skill has no such folders, so they are simply
+# replaced on install and removed on --restore.
 #
 # Usage:
 #   bash scripts/install-fork.sh                   # clone the fork's main branch
@@ -22,7 +23,7 @@ set -euo pipefail
 
 REPO_URL="https://github.com/keisuke-ota-adc/outsystems11-mcp.git"
 SKILL_NAME="servicestudio-mcp-oml"
-COMPANION_SKILLS="tidy-action-flow refactor-action-flow"
+COMPANION_SKILLS="tidy-action-flow refactor-action-flow rename-actions"
 MARKER=".fork-version"
 SKILLS_DIR="${SKILLS_DIR:-$HOME/.claude/skills}"
 SOURCE_DIR=""
