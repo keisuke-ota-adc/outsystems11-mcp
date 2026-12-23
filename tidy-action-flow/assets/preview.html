@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>フロー整列プレビュー</title>
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#fff,#17191d);--stage:light-dark(#f3f4f6,#101215);--dot:light-dark(#d5d8de,#2a2e35);
+  --card:light-dark(#fff,#22252b);--ink:light-dark(#1b1e24,#eceef2);--sub:light-dark(#646b78,#9aa2b0);
+  --rule:light-dark(#e1e4e9,#30343c);--line:light-dark(#98a0ae,#6b7382);
+  --main:light-dark(#1a5fd0,#6ea6ff);--mainbg:light-dark(#e8f0fd,#1b2a43);
+  --bad:light-dark(#c9302c,#ff7b74);--badbg:light-dark(#fdecea,#43211f);
+  --warn:light-dark(#b06a00,#f0b04f);--good:light-dark(#18794e,#5fd0a0);
+  --note:light-dark(#fff7d1,#3b3520)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 "Segoe UI","Yu Gothic UI","Hiragino Sans","Noto Sans JP",sans-serif;
+  display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 340px;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--main);outline-offset:2px}
+
+header{grid-column:1/-1;border-bottom:1px solid var(--rule);padding:14px 20px 0}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;padding-bottom:14px}
+h1{font-size:21px;line-height:1.3;margin:0;font-weight:600;overflow-wrap:anywhere;margin-right:auto}
+h1 span{color:var(--sub);font-weight:400}
+.seg{display:flex;background:var(--stage);border-radius:9px;padding:3px}
+.seg button{padding:5px 14px;border-radius:7px;color:var(--sub);white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 3px #0003}
+#tabs{display:flex;gap:22px;overflow-x:auto}
+#tabs button{flex:none;padding:4px 0 9px;color:var(--sub);border-bottom:2px solid transparent}
+#tabs button[aria-selected=true]{color:var(--ink);font-weight:600;border-color:var(--main)}
+
+#stage{position:relative;display:grid;grid-template-rows:minmax(0,1fr) auto;background:var(--stage)}
+#panes{display:flex;overflow:auto;cursor:grab;user-select:none;
+  background:radial-gradient(circle,var(--dot) 1px,transparent 1.2px) 0 0/22px 22px local}
+#panes.drag{cursor:grabbing}
+.pane{flex:1 0 auto;position:relative;padding:0 0 12px}
+.pane+.pane{border-left:1px solid var(--rule)}
+.pane h2{position:sticky;left:16px;width:max-content;font-size:13px;font-weight:600;margin:12px 16px 0;color:var(--sub)}
+.world{position:relative;margin:0 auto}
+.inner{position:absolute;inset:0 auto auto 0;transform-origin:0 0}
+.inner svg{position:absolute;inset:0;overflow:visible;pointer-events:none}
+.inner line{stroke:var(--line);stroke-width:1.5}
+.inner line.main{stroke:var(--main);stroke-width:2.75}
+.inner line.thru{stroke:var(--warn);stroke-width:2.25}
+.inner line.up{stroke:var(--bad);stroke-width:2.25;stroke-dasharray:6 4}
+.inner line.dim,.tag.dim{opacity:.25}
+.tag{position:absolute;transform:translate(-50%,-50%);font-size:11px;line-height:16px;padding:0 6px;border-radius:8px;
+  background:var(--card);border:1px solid var(--line);color:var(--ink);white-space:nowrap;pointer-events:none}
+.tag.main{border-color:var(--main);color:var(--main);font-weight:600}
+
+.node{position:absolute;left:0;top:0;height:44px;display:flex;align-items:center;gap:8px;padding:0 8px 0 7px;text-align:left;
+  background:var(--card);border:1px solid var(--rule);border-radius:9px;box-shadow:0 1px 2px #0000001f}
+.node:hover{border-color:var(--main)}
+.node.round{border-radius:22px;padding:0 12px 0 8px}
+.node.note{background:var(--note)}
+.node.piled{border-color:var(--bad)}
+.node.sel{outline:2px solid var(--main);outline-offset:2px;z-index:5}
+.node.dim>*{opacity:.35}
+.ico{flex:none;width:27px;height:27px;border-radius:7px;display:grid;place-items:center;color:#fff;background:var(--c)}
+.round .ico{border-radius:50%}
+.ico svg{position:static;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.txt{display:block;overflow:hidden}
+.nm{font-size:12px;line-height:13px;font-weight:600;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.kd{display:block;font-size:10.5px;line-height:13px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pile{position:absolute;z-index:4;transform:translate(-50%,-50%);background:var(--bad);color:light-dark(#fff,#1b1e24);font-size:11.5px;font-weight:600;
+  line-height:20px;padding:0 9px;border-radius:10px;white-space:nowrap;pointer-events:none}
+
+.foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;padding:8px 16px;background:var(--bg);border-top:1px solid var(--rule);font-size:12.5px;color:var(--sub)}
+.key{display:flex;align-items:center;gap:7px}
+.key i{width:22px;border-top:2.5px solid var(--line)}
+.key.main i{border-color:var(--main)}.key.thru i{border-color:var(--warn)}.key.up i{border-color:var(--bad);border-top-style:dashed}
+.zoom{margin-left:auto;display:flex;gap:4px}
+.zoom button{min-width:32px;height:30px;padding:0 9px;border-radius:7px;color:var(--ink)}
+.zoom button:hover{background:var(--stage)}
+
+aside{overflow-y:auto;border-left:1px solid var(--rule);padding:18px 20px 32px}
+aside h3{font-size:14px;margin:26px 0 8px}
+aside p{margin:0 0 8px}
+.muted{color:var(--sub);font-size:12.5px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{font-weight:400;text-align:left}
+thead th{color:var(--sub);font-size:12.5px;padding-bottom:4px}
+td,thead th+th{text-align:right;width:62px}
+tbody th,tbody td{border-top:1px solid var(--rule);padding:6px 0}
+td.a{font-size:17px;font-weight:600}
+td.better{color:var(--good)}td.worse{color:var(--bad)}
+.size td{font-size:13px;font-weight:400}
+ul{list-style:none;margin:0;padding:0}
+.ifs li,.labels li{border-top:1px solid var(--rule);padding:8px 0}
+.grp{border-top:1px solid var(--rule);padding:8px 0 10px}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.chip{background:var(--stage);border-radius:6px;padding:2px 8px;font-size:12.5px;text-align:left;overflow-wrap:anywhere}
+.chip:hover,.chip.sel{background:var(--mainbg);color:var(--main)}
+.link{font-weight:600;text-align:left;overflow-wrap:anywhere}
+.link:hover{color:var(--main)}
+#pick{position:absolute;left:16px;right:16px;bottom:58px;margin:auto;max-width:560px;width:fit-content;z-index:10;background:var(--card);border:1px solid var(--rule);
+  border-radius:11px;box-shadow:0 6px 24px #0003;padding:10px 16px;overflow-wrap:anywhere}
+#pick b{display:block}
+
+@media(max-width:900px){
+  body{display:block;overflow:auto;height:auto}
+  #stage{height:min(74vh,760px)}
+  aside{border-left:0;border-top:1px solid var(--rule)}
+}
+@media print{body{display:block;overflow:visible}#stage{height:auto}#panes{overflow:visible}.seg,.zoom,#tabs{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1 id="name"></h1><div class="seg" id="views" role="group" aria-label="表示の切り替え"></div></div>
+  <div id="tabs" role="tablist" aria-label="アクション"></div>
+</header>
+<main id="stage">
+  <div id="panes"></div>
+  <div id="pick" hidden></div>
+  <div class="foot"><span id="keys" style="display:contents"></span>
+    <div class="zoom"><button id="zout" aria-label="縮小">−</button><button id="zin" aria-label="拡大">＋</button><button id="zfit">全体を表示</button></div>
+  </div>
+</main>
+<aside id="side"></aside>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+{
+const actions = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const SX = .12, SY = .066, W = 160, H = 44, PAD = 36;   // px per Model API unit, card size, margin
+const NEAR_X = 914, NEAR_Y = 685;                       // "overlap" as TidyActionFlow.cs counts it
+
+const I = {
+  play:'<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>', stop:'<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/>',
+  fork:'<path d="M12 3l9 9-9 9-9-9z"/><path d="M10.2 10.2a1.9 1.9 0 1 1 2.6 1.9c-.6.3-.8.6-.8 1.2M12 16v.01"/>',
+  split:'<path d="M12 3v5M12 8L5 15v5M12 8l7 7v5M12 8v12"/>', loop:'<path d="M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5"/>',
+  server:'<rect x="4" y="4" width="16" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.5"/><path d="M8 7.2v.01M8 16.7v.01"/>',
+  bolt:'<path d="M13 3L5 13.5h6L10.5 21 19 10h-6z"/>', assign:'<path d="M5 9h14M5 15h14"/>',
+  data:'<ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v12c0 1.5 3.1 2.8 7 2.8s7-1.300 7-2.800V6M5 12c0 1.500 3.100 2.800 7 2.800s7-1.300 7-2.800"/>',
+  msg:'<path d="M4 5h16v11h-9l-4 4v-4H4z"/>', warn:'<path d="M12 4l9 16H3zM12 10v4M12 17v.01"/>', go:'<path d="M4 12h15M13 6l6 6-6 6"/>',
+  code:'<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.500 5l-3 14"/>', note:'<path d="M5 4h14v11l-5 5H5zM14 20v-5h5"/>', dot:'<circle cx="12" cy="12" r="4"/>'
+};
+// node type -> [name in Studio's toolbox, icon, colour]
+const KIND = {
+  Start:['Start','play','#23895a'], End:['End','stop','#4a515e'], If:['If','fork','#c06a11'], Switch:['Switch','split','#c06a11'],
+  ForEach:['For Each','loop','#7a52b8'], Assign:['Assign','assign','#0f7f8c'], ExecuteAction:['Server Action','server','#cf5136'],
+  ExecuteServerAction:['Server Action','server','#cf5136'], ExecuteClientAction:['Client Action','bolt','#2f6bd0'], Aggregate:['Aggregate','data','#3d7f3f'],
+  SQL:['SQL','data','#3d7f3f'], RefreshData:['Refresh Data','data','#3d7f3f'], FeedbackMessage:['Message','msg','#b8417f'], Message:['Message','msg','#b8417f'],
+  RaiseException:['Raise Exception','warn','#c9302c'], ErrorHandler:['Exception Handler','warn','#c9302c'], ExceptionHandler:['Exception Handler','warn','#c9302c'],
+  Destination:['Destination','go','#4a515e'], Javascript:['JavaScript','code','#8a7414'], JavaScript:['JavaScript','code','#8a7414'],
+  JSONSerialize:['JSON Serialize','code','#0f7f8c'], JSONDeserialize:['JSON Deserialize','code','#0f7f8c'], Comment:['Comment','note','#a08416']
+};
+const kind = t => { t = t.replace(/Node$/, ''); return KIND[t] || [t.replace(/([a-z])([A-Z])/g, '$1 $2'), 'dot', '#5b6474']; };
+
+const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
+const svg = (tag, at) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in at) e.setAttribute(k, at[k]); return e; };
+// Names break at dots and capitals, not in the middle of a word.
+const soft = s => s.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[._/])/).flatMap((p, i) => i ? [document.createElement('wbr'), p] : [p]);
+
+// ---- what the drawing marks, worked out as TidyActionFlow.cs works out its counts ----
+function analyse(a) {
+  const ids = Object.keys(a.nodes), out = {};
+  ids.forEach(i => out[i] = []);
+  a.edges.forEach(e => out[e.s]?.push(e));
+  a.edges = a.edges.filter(e => a.nodes[e.s] && a.nodes[e.t]);
+  const reaches = (from, to) => { const seen = new Set([from]), q = [from]; while (q.length) for (const e of out[q.pop()]) { if (e.t === to) return true; if (!seen.has(e.t)) { seen.add(e.t); q.push(e.t); } } return false; };
+  let cond = {};
+  for (const e of a.edges) {
+    e.back = /^ForEach/.test(a.nodes[e.t].type) && reaches(e.t, e.s);
+    e.tag = e.k === 'S' ? '条件 ' + (cond[e.s] = (cond[e.s] || 0) + 1) : { T:'True', F:'False', C:'Cycle', O:'Otherwise' }[e.k] || '';
+  }
+  // The main path: from Start, down the branch each If sends down, Otherwise of a Switch, past each loop.
+  const down = Object.fromEntries(a.ifs.map(d => [d.id, d.down === 'True' ? 'T' : 'F']));
+  const seen = new Set();
+  for (let c = ids.find(i => /^Start/.test(a.nodes[i].type)); c && !seen.has(c);) {
+    seen.add(c);
+    const o = out[c].filter(e => !e.back), e = down[c] ? o.find(e => e.k === down[c]) || o[0] : o.find(e => e.k === 'O') || o.find(e => e.k !== 'C');
+    if (e) e.main = true;
+    c = e?.t;
+  }
+  for (const s of ['b', 'a']) {
+    for (const e of a.edges) {
+      const [x1, y1] = a.nodes[e.s][s], [x2, y2] = a.nodes[e.t][s];
+      const thru = ids.some(i => {
+        if (i === e.s || i === e.t) return false;
+        const [x, y] = a.nodes[i][s];
+        for (let k = 1; k < 20; k++) if (Math.abs(x1 + (x2 - x1) * k / 20 - x) < 750 && Math.abs(y1 + (y2 - y1) * k / 20 - y) < 280) return true;
+        return false;
+      });
+      e[s] = !e.back && y2 < y1 - 300 ? 'up' : thru ? 'thru' : e.main ? 'main' : '';
+    }
+    // Nodes on top of each other: the pile is fanned out a little so that it looks like one.
+    const left = new Set(ids);
+    a['piles' + s] = [];
+    for (const i of ids) {
+      if (!left.has(i)) continue;
+      const g = [...left].filter(j => Math.abs(a.nodes[i][s][0] - a.nodes[j][s][0]) < NEAR_X && Math.abs(a.nodes[i][s][1] - a.nodes[j][s][1]) < NEAR_Y);
+      g.forEach(j => left.delete(j));
+      if (g.length > 1) { a['piles' + s].push(g); g.forEach((j, k) => { a.nodes[j]['pile' + s] = g; a.nodes[j]['off' + s] = Math.min(g.length - 1 - k, 4) * 4; }); }
+    }
+  }
+}
+actions.forEach(analyse);
+
+let cur = 0, view = 'after', zoom = 1, sel = null, panes = [];
+const A = () => actions[cur];
+const half = n => /^(Start|End)(Node)?$/.test(n.type) ? 47 : W / 2;
+
+function box(a, states) {
+  const p = Object.values(a.nodes).flatMap(n => states.map(s => n[s])), xs = p.map(q => q[0] * SX), ys = p.map(q => q[1] * SY);
+  const x = Math.min(...xs) - W / 2 - PAD, y = Math.min(...ys) - H / 2 - PAD;
+  return { x, y, w: Math.max(...xs) + W / 2 + PAD - x, h: Math.max(...ys) + H / 2 + PAD - y };
+}
+
+class Pane {
+  constructor(a, states, t, title) {
+    this.a = a; this.box = box(a, states); this.t = t;
+    this.root = el('section', 'pane'); if (title) this.root.append(el('h2', '', title));
+    this.world = el('div', 'world'); this.inner = el('div', 'inner'); this.world.append(this.inner); this.root.append(this.world);
+    const s = svg('svg', { width: this.box.w, height: this.box.h });
+    s.innerHTML = '<defs>' + [['', 'line'], ['main', 'main'], ['thru', 'warn'], ['up', 'bad']].map(([k, c]) =>
+      `<marker id="m${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--${c})"/></marker>`).join('') + '</defs>';
+    this.inner.append(s);
+    this.lines = a.edges.map(e => { const l = svg('line', {}); s.append(l); const g = el('span', 'tag', e.tag); if (e.tag) this.inner.append(g); return { e, l, g }; });
+    this.cards = Object.entries(a.nodes).map(([i, n]) => {
+      const [k, ic, c] = kind(n.type), b = el('button', 'node'), ico = el('span', 'ico');
+      ico.style.setProperty('--c', c); ico.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${I[ic]}</svg>`;
+      const nm = el('span', 'nm'); nm.append(...soft(n.label || k));
+      const tx = el('span', 'txt', nm); if (n.label && n.label !== k) tx.append(el('span', 'kd', k));
+      b.append(ico, tx); b.title = n.label + '（' + k + '）'; b.style.width = half(n) * 2 + 'px';
+      if (half(n) < W / 2) b.classList.add('round'); if (/^Comment/.test(n.type)) b.classList.add('note');
+      b.onclick = () => pick(sel === i ? null : i);
+      this.inner.append(b); return { i, n, b };
+    });
+    this.badges = el('div'); this.inner.append(this.badges);
+    this.draw(t);
+  }
+  at(n) {
+    const t = this.t, m = (k, z) => n.b[k] * z + (n.a[k] - n.b[k]) * z * t, o = (n.offb || 0) * (1 - t) + (n.offa || 0) * t;
+    return [m(0, SX) - this.box.x - o, m(1, SY) - this.box.y - o];
+  }
+  draw(t) {
+    this.t = t; const s = t < .5 ? 'b' : 'a', a = this.a;
+    for (const { n, b } of this.cards) { const [x, y] = this.at(n); b.style.transform = `translate(${x - half(n)}px,${y - H / 2}px)`; b.classList.toggle('piled', !!n['pile' + s]); }
+    for (const { e, l, g } of this.lines) {
+      const S = a.nodes[e.s], T = a.nodes[e.t], [x1, y1] = this.at(S), [x2, y2] = this.at(T), dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy);
+      const cut = n => Math.min(half(n) / Math.abs(dx || 1e-6), H / 2 / Math.abs(dy || 1e-6)), p = cut(S), q = 1 - cut(T) - 2 / (len || 1), hide = p >= q;
+      l.style.display = g.style.display = hide ? 'none' : ''; if (hide) continue;
+      l.setAttribute('x1', x1 + dx * p); l.setAttribute('y1', y1 + dy * p); l.setAttribute('x2', x1 + dx * q); l.setAttribute('y2', y1 + dy * q);
+      const c = e[s], dim = sel && sel !== e.s && sel !== e.t ? ' dim' : '';
+      l.setAttribute('class', c + dim); l.setAttribute('marker-end', `url(#m${c})`); g.className = 'tag' + (e.main ? ' main' : '') + dim;
+      // Close to the node the line leaves; a Switch's conditions share a row, so theirs go by the node they lead to.
+      const near = Math.min((q - p) * .45, 26 / len), f = e.k === 'S' ? q - near : p + near; g.style.left = x1 + dx * f + 'px'; g.style.top = y1 + dy * f + 'px';
+    }
+    this.badges.replaceChildren(...(t === 0 || t === 1 ? a['piles' + s] : []).map(g => {
+      const top = g.map(i => this.at(a.nodes[i])).sort((p, q) => p[1] - q[1])[0], b = el('span', 'pile', g.length + ' 個が重なる');
+      b.style.left = top[0] + W / 2 - 12 + 'px'; b.style.top = top[1] - H / 2 - 3 + 'px'; return b;
+    }));
+  }
+  size() { this.world.style.width = this.box.w * zoom + 'px'; this.world.style.height = this.box.h * zoom + 'px'; this.inner.style.transform = `scale(${zoom})`; }
+  mark() {
+    const near = new Set([sel]); if (sel) this.a.edges.forEach(e => { if (e.s === sel) near.add(e.t); if (e.t === sel) near.add(e.s); });
+    for (const { i, b } of this.cards) { b.classList.toggle('sel', i === sel); b.classList.toggle('dim', !!sel && !near.has(i)); }
+    this.draw(this.t);
+  }
+}
+
+function fit(all) {
+  const r = $('panes'), w = panes.reduce((m, p) => m + p.box.w, 0) + 4, h = Math.max(...panes.map(p => p.box.h)) + (panes.length > 1 ? 46 : 14);
+  const zw = r.clientWidth / w, za = Math.min(zw, r.clientHeight / h);
+  zoom = all ? Math.min(1.15, za) : Math.min(1.15, Math.max(za, Math.min(zw, .85), .45));
+  panes.forEach(p => p.size());
+}
+function setZoom(k) { const r = $('panes'), z = Math.min(2, Math.max(.15, zoom * k)), f = z / zoom, x = (r.scrollLeft + r.clientWidth / 2) * f, y = (r.scrollTop + r.clientHeight / 2) * f;
+  zoom = z; panes.forEach(p => p.size()); r.scrollTo(x - r.clientWidth / 2, y - r.clientHeight / 2); }
+
+let raf = 0;
+function show(v) {
+  const single = v !== 'both', move = single && panes.length === 1 && panes[0].a === A(); view = v; cancelAnimationFrame(raf);
+  if (move) {
+    const p = panes[0], from = p.t, to = v === 'after' ? 1 : 0, t0 = performance.now(), ms = 650;
+    if (document.hidden || matchMedia('(prefers-reduced-motion:reduce)').matches) p.draw(to);
+    else { const step = n => { const k = Math.min(1, Math.max(0, (n - t0) / ms)); p.draw(k === 1 ? to : from + (to - from) * (1 - (1 - k) ** 3)); if (k < 1) raf = requestAnimationFrame(step); }; raf = requestAnimationFrame(step); }
+  } else {
+    panes = single ? [new Pane(A(), ['b', 'a'], v === 'after' ? 1 : 0)] : [new Pane(A(), ['b'], 0, '整える前'), new Pane(A(), ['a'], 1, '整えた後')];
+    $('panes').replaceChildren(...panes.map(p => p.root)); fit(); $('panes').scrollTo(0, 0); panes.forEach(p => p.mark());
+  }
+  [...$('views').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
+  const used = new Set(A().edges.flatMap(e => single ? [e[v === 'after' ? 'a' : 'b']] : [e.a, e.b]));
+  $('keys').replaceChildren(...[['main', '本線'], ['', 'そのほかの線'], ['thru', 'ノードを通る線'], ['up', '上向きの線']].filter(k => used.has(k[0])).map(([c, t]) => el('span', 'key ' + c, el('i'), t)));
+}
+
+function pick(i) {
+  sel = i; const p = $('pick'), a = A(); p.hidden = !i;
+  if (i) {
+    const n = a.nodes[i], k = kind(n.type)[0], pile = n['pile' + (view === 'before' ? 'b' : 'a')];
+    p.replaceChildren(el('b', '', n.label === k ? k : n.label + '（' + k + '）'), n.why ? n.why : 'このノードは動かしません。');
+    if (pile) p.append(el('div', 'muted', '重なっているノード：' + pile.filter(j => j !== i).map(j => a.nodes[j].label).join('、')));
+  }
+  panes.forEach(p => p.mark());
+  document.querySelectorAll('.chip').forEach(c => c.classList.toggle('sel', c.dataset.i === i));
+}
+const jump = (i, cls) => { const b = el('button', cls, ...soft(A().nodes[i]?.label ?? i)); b.dataset.i = i;
+  b.onclick = () => { pick(sel === i ? null : i); if (sel) panes.at(-1).cards.find(c => c.i === i)?.b.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' }); }; return b; };
+
+function side() {
+  const a = A(), s = $('side'), tb = el('tbody'), f = n => n.toLocaleString('ja-JP');
+  const row = (name, b, v, plain) => { const x = el('td', 'a' + (plain || b === v ? '' : v < b ? ' better' : ' worse'), f(v)), r = el('tr', plain ? 'size' : '', el('th', '', name), el('td', '', f(b)), x); tb.append(r); };
+  row('ノードの重なり', a.before.overlaps, a.after.overlaps); row('上向きの線', a.before.upward, a.after.upward); row('線の交差', a.before.crossings, a.after.crossings);
+  if (a.before.through != null) row('ノードを通る線', a.before.through, a.after.through);
+  if (a.size) { row('フローの幅', a.size[0], a.size[2], 1); row('フローの高さ', a.size[1], a.size[3], 1); }
+  s.replaceChildren(el('table', '', el('thead', '', el('tr', '', el('th', '', ''), el('th', '', '整える前'), el('th', '', '整えた後'))), tb));
+  if (a.ifs.length) s.append(el('h3', '', 'If の分岐の向き'), el('ul', 'ifs', ...a.ifs.map(d => el('li', '', jump(d.id, 'link'), el('div', '', d.down + ' を下に置きます。'), el('div', 'muted', d.why)))));
+  const groups = new Map(); for (const [i, n] of Object.entries(a.nodes)) if (n.why) groups.set(n.why, [...groups.get(n.why) || [], i]);
+  const total = Object.keys(a.nodes).length, moved = Object.values(a.nodes).filter(n => n.why).length;
+  s.append(el('h3', '', `動かすノード（${total} 個のうち ${moved} 個）`));
+  if (!moved) s.append(el('p', 'muted', '動かすノードはありません。'));
+  groups.forEach((ids, w) => s.append(el('div', 'grp', el('div', '', w), el('div', 'chips', ...ids.map(i => jump(i, 'chip'))))));
+  if (a.labels.length) s.append(el('h3', '', 'If に付ける Label の提案'), el('p', 'muted', 'Label は、ユーザーが同意したときだけ設定します。'), el('ul', 'labels', ...a.labels.map(l => el('li', '', jump(l.id, 'link'), el('div', l.text === a.nodes[l.id]?.label ? 'muted' : '', l.text === a.nodes[l.id]?.label ? '提案は条件の文をそのまま使った Label です。' : '→ ' + l.text)))));
+  s.append(el('h3', '', '図の見方'), el('p', 'muted', '本線は、Start から各 If で下に置いた分岐をたどる流れです。ノードの位置は Model API の座標から決めていて、線は Service Studio と同じ直線です。ノードの見た目と縦横の比率は、Service Studio の画面と異なります。'));
+  if (a.spacing) s.append(el('p', 'muted', a.spacing));
+}
+
+function open(i) {
+  cur = i; sel = null; $('pick').hidden = true; const a = A(), k = a.name.lastIndexOf('/') + 1;
+  $('name').replaceChildren(el('span', '', a.name.slice(0, k)), ...soft(a.name.slice(k)), ...(a.light ? [el('span', '', '（軽い整え）')] : []));
+  [...$('tabs').children].forEach((b, j) => b.setAttribute('aria-selected', j === i));
+  side(); panes = [];
+  const wide = $('panes').clientWidth / (box(a, ['b']).w + box(a, ['a']).w + 4) >= .8;
+  show(first ? (wide ? 'both' : 'after') : view); first = false;
+}
+let first = true;
+$('views').append(...[['before', '整える前'], ['after', '整えた後'], ['both', '並べて表示']].map(([v, t]) => { const b = el('button', '', t); b.dataset.v = v; b.onclick = () => { show(v); if (sel) pick(sel); }; return b; }));
+if (actions.length > 1) $('tabs').append(...actions.map((a, i) => { const b = el('button', '', a.name); b.setAttribute('role', 'tab'); b.onclick = () => open(i); return b; }));
+$('zin').onclick = () => setZoom(1.2); $('zout').onclick = () => setZoom(1 / 1.2); $('zfit').onclick = () => fit(true);
+$('panes').addEventListener('wheel', e => { if (e.ctrlKey) { e.preventDefault(); setZoom(e.deltaY < 0 ? 1.1 : 1 / 1.1); } }, { passive: false });
+$('panes').addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'mouse' || e.button || e.target.closest('.node')) return;
+  const r = $('panes'), x = e.clientX + r.scrollLeft, y = e.clientY + r.scrollTop, go = m => r.scrollTo(x - m.clientX, y - m.clientY);
+  r.classList.add('drag'); addEventListener('pointermove', go);
+  addEventListener('pointerup', u => { r.classList.remove('drag'); removeEventListener('pointermove', go); if (Math.hypot(u.clientX - e.clientX, u.clientY - e.clientY) < 4) pick(null); }, { once: true });
+});
+addEventListener('keydown', e => { if (e.key === 'Escape') pick(null); });
+addEventListener('resize', () => fit());
+open(0);
+}
+</script>
+</body>
+</html>

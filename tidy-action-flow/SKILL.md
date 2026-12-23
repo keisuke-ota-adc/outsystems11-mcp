@@ -46,8 +46,10 @@ skill's `examples/TidyActionFlow.cs`. Run it with Python, paste what it prints o
    (`--action "Home/A" "Home/B"`) to preview them in one call: the `PROBE:` text then holds one block per
    action, each starting at its `ACTION|` line. Save the text after `PROBE:` to a file (unescape `\u003E`,
    `\u0022` and the like, and the `\uXXXX` of non-ASCII labels), then draw it:
-   `python scripts/render_preview.py preview.html probe.txt`. Show the page to the user, with the If
-   decisions, the reasons for the moves and the label suggestions it lists.
+   `python scripts/render_preview.py preview.html probe.txt`. The page is one HTML file that loads nothing
+   from the network. It switches between before, after and side by side, draws the main path in blue, marks
+   piles of nodes, upward lines and lines through nodes, and lists the If decisions, the reasons for the
+   moves and the label suggestions; clicking a node shows its reason. Show the page to the user.
    The label suggestions are mechanical (the condition, lightly reworded). When one only repeats the
    condition, propose a clearer label in the user's language instead (`Start.Result.IsSuccess?` →
    `開始できた?`), and set it with your own `applyModelApiCode` call once the user agrees, not with
